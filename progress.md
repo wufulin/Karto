@@ -469,4 +469,37 @@
    - `nvn_piece_record_bad = 0`、`op 59` `[RED] = 0`、零崩溃；`frame p50 16.85 ms`（`sub_cpu p50 2.75 ms`）、TBDR 续传降至 `1` 片（`221 µs`），累计合并 `23,071` 次 `LOAD_OP_CLEAR`。
 
 ### 下一步
-1. 推进 **E2 P2**（`VK_KHR_push_descriptor` 直砍 OT2 头号热点 `stage_set` 35.34% + `DM_VK_RECORDER=1` allowlist，顺带把 `tbuf_view` 同 chunk 缓存改为独立 CPU 写 epoch）。
+1. 推进 **E2 P2**（`VK_KHR_push_descriptor` + `tbuf_view` 独立 CPU 写 epoch + `DM_VK_RECORDER=auto` allowlist）。
+
+---
+
+## 2026-12-11 · Phase E2 P2（`karto-engine@4d9cb72f0` · `VK_KHR_push_descriptor`、Mali 驱动绕过、`tbuf_view` 独立 CPU 写 epoch、`DM_VK_RECORDER=auto` 白名单）
+
+### 已完成
+1. **引擎原生落地三项 P2 优化（[`wufulin/karto-engine@4d9cb72f0`](https://github.com/wufulin/karto-engine/commit/4d9cb72f068d7cc6c58965c6d2730c733770b691)，均配独立开关与回退）**：
+   - **P2.0 · `tbuf_view` 同 chunk 缓存独立 CPU 写 epoch + `stage_set` 无纹理锁消除**：新增 `g_cpu_wr_ep`（仅在 `mtl_sub_copy` / `mtl_sub_fill` / `OP_UPDATE_UB` 写 guest 内存时递增，不再受 GPU pass 屏障误清空），`TBV_CH_MAX` 由 `64` 扩至 `128`；`stage_set()` 在 `s->ntx == 0 && s->nim == 0` 时跳过 `g_reg_mu` 互斥锁。
+   - **P2.1 · `VK_KHR_push_descriptor` + 异步录制 `R_PUSHDESC` + Mali `v1.r54p1` 驱动 Bug 绕过**（开关 `DM_VK_PUSH_DESC=0`；若 `DM_VK_SET_REUSE=1` 或驱动 `maxPushDescriptors < 8` 自动关闭）：
+     - `sh_get()` 为符合条件（`!ndyn && !modvsf && (set & 3) <= 1 && tot <= maxPushDescriptors`）的着色器创建 `dsl_push`；
+     - `pipe_make()` 每条图形管线布局择最热阶段作为唯一 push set（优先 FS `i=1`，无 FS 如阴影 pass 时退选 VS `i=0`），`cpipe_make()` 为计算 set 0 启用 `dsl_push`；`stage_set()` 走 `pset == NULL` 直包 `g_push_buf` 跳过 `ds_get` 与 `vkUpdateDescriptorSets`，并同步适配 `gfx_vk_mesh.inc` / `gfx_vk_meshemu.inc` / `gfx_vk_rec.inc`（`R_PUSHDESC`）；
+     - **Mali `v1.r54p1` 驱动崩溃定位与修复**：OT2 战场首次进入阴影 depth-only pass（`setLayoutCount == 1` 推 `set=0`）后切回着色 pass 推 `set=1` 时，Mali 驱动在 `libGLES_mali.so+0x9bf97c`（`addr=0x5c`）触发 `SIGSEGV`；以独立 NDK 复现程序 0.1 秒精确复现并确认系驱动未校验 `set < prev_layout->setLayoutCount` 直接解引用 `prev_layout->sets[1]`（`NULL+0x5c`）。在 `pipe_make()` 中开启 `g_push_desc` 时保底 `nset >= 2`（`sets[1]` 以 `g_empty_dsl` 填充）彻底消除崩溃。
+   - **P2.2 · `DM_VK_RECORDER=auto` 按游戏白名单启用**（开关 `DM_VK_RECORDER=0|1|auto`，显式 `0`/`1` 始终覆盖）：当前仅收录 E1/E2 实测高 draw CPU 瓶颈作《歧路旅人 2》（`0100A3501946E000`）。
+2. **主仓同步**：更新 [.upstream-ref](.upstream-ref) 至 `4d9cb72f068d7cc6c58965c6d2730c733770b691`（`0` 补丁），刷新 [design/profiles_index.json](design/profiles_index.json)。
+
+### Find X10 实机三作验证（2026-12-11，`karto-engine@4d9cb72f0`，均零崩溃、零视觉回归、`DM_VK_SET_STATS=1` 零异常）
+1. **《歧路旅人 2》（雷剑将战场 720p · 默认配置 `DM_VK_PUSH_DESC=1` + `DM_VK_RECORDER=auto`，`7,627` 帧）**：
+   - 累计 **`6,067,340` 次** `vkCmdPushDescriptorSetKHR` 调用，**`0` 崩溃、`0` `[RED]`**，描述符校验 `0 / 9,989,875` 异常；战场画面正常。
+   - 每帧分配/回收描述符集由 ~3,300 降至 **`1,238`**（**−62.5%**）；`tbuf_view` 同 chunk 缓存命中 **`1,052,529` 次**（战场约 `370` 次/帧，总缓存命中 `510.6 万` 次）。
+   - 同温热机 A/B 对比（同开 `DM_VK_RECORDER=auto`，战场尾 600 帧）：`DM_VK_PUSH_DESC=0` → **`1`**：FPS `49.57` → **`50.67`**（尾 300 帧 `48.69` → **`50.27`**），`frame p50` `19.49` → **`19.09 ms`**（300 帧稳态 `18.09 ms`），`frame p95` `28.12` → **`27.26 ms`**，`sub_cpu p50` `13.07` → **`12.65 ms`**（`p95` `19.71` → **`18.32 ms`**，`log` 300 帧均值 `11.21–11.64 ms`）。
+2. **《宝可梦 剑》（化朗镇民居 3D 室内 720p · 默认配置，`5,400+` 帧）**：
+   - 累计 **`1,339,885` 次** `vkCmdPushDescriptorSetKHR` 调用，描述符校验 `0 / 3,384,417` 异常，零崩溃、零视觉回归、零 Vulkan/op-59 `[RED]`。
+   - 每帧描述符集降至 **`321`**（较 P1 −53%），`sub_cpu p50` `8.05` → **`7.96 ms`**（300 帧稳态室内 **`7.75 ms`**，回放线程 `7.44 ms`），`sub_cpu p95` `10.24` → **`9.54 ms`**，`frame p50` 稳态 `16.79 ms`（600 帧含过渡 `17.02 ms`），`passes = 50.7`。
+   - **A/B 验证 `DM_VK_RECORDER=1`**：开启后虽把 `sub_cpu p50` 压至 `6.44 ms`，但每帧 `1.32 ms` drain 同步开销导致帧率反向退化（`54.89` → `52.93 fps`，`frame p50` `17.02` → `17.62 ms`），**确认不将《剑》加入白名单**。
+3. **《宝可梦传说 Z-A》（密阿雷站 3D 站台 `722 draws/帧`，`1,653` 帧）**：
+   - 累计 **`583,006` 次** `vkCmdPushDescriptorSetKHR` 调用，`0` 崩溃、`nvn_piece_record_bad = 0`、`op 59 [RED] = 0`，描述符校验 `0 / 1,351,112` 异常，3D 密阿雷站台画面正常无伪影。
+
+### 当前 GE2 差距与下一步（E2 P3 线索）
+- 已清理 Find X10 三作测试 `env.txt` 与临时 `.tsv` 文件；Win11 RTX 4060 主机仍离线，GE2 暂未关闭。
+- 实测计数器显示 OT2 战场剩余约 `2–3 ms` CPU 差距集中在两处高频热路径，为下一轮 **E2 P3** 提供精确量化切入点：
+  1. 每帧仍有 **`~1,545` 次** `tbuf_view` 未命中缓存触发每 draw `vkCreateBufferView` + `vkDestroyBufferView`（46.6% miss）；
+  2. 每帧 **`~4,021` 次** `ucopy` miss 与 **`~8,935` 次** `ucopy` 字节比对（`DM_VK_UB_TRUST` 未启，arena + shadow 双拷）；
+  3. 叠加计划内 **P3 `VK_EXT_extended_dynamic_state{,2,3}` + `VK_EXT_graphics_pipeline_library`** 进一步压低管线切换与编译毛刺。
