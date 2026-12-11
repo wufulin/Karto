@@ -454,6 +454,19 @@
    - 更新 [.upstream-ref](.upstream-ref) 至 `9f95b1f076d18cba1a7a5fcc83ceb3f97dba11b5`；
    - Android NDK `28.2.13676358` ARM64 交叉编译 `dmhost` 与 `libdmhost_0100A3501946E000.so` 零警告零错误通过，验证 `3/3` `PT_LOAD` 16 KB 对齐；`t_nvn` 通过 `664/664`；五大验证门禁全绿。
 
+### Find X10 实机对比验证（2026-12-11，`karto-engine@9f95b1f07`，三款均零崩溃、零视觉回归、`op 59` / `nvn_piece_record_bad` 归 0）
+1. **《宝可梦 剑》（化朗镇民居 3D 室内 · 同场景 `364 draws/帧`）**：
+   - RenderPass 数：`366` → **`46`**（**−87.4%**，达标 GE2 ≤ 50）；
+   - TBDR 续传片：`324` 片（`10,831 µs`）→ **`4` 片（`1,560 µs`）**（**−85.6%**）；
+   - `prof_now` 活跃 GPU：`14,375 µs` → **`9,761 µs`**（**−32.1%**）；
+   - `GPU p50`：`15.36 ms` → **`12.44 ms`**（**−19.0%**）；`sub_cpu p50`：`10.41 ms` → **`8.06 ms`**（**−22.6%**）；`frame p50`：`17.85 ms` → **`16.83 ms`**；累计合并 `67,508` 次 `LOAD_OP_CLEAR`。
+2. **《歧路旅人 2》（雷剑将战场 · 同场景 `2,056 draws/帧`）**：
+   - `tbuf_view` 缓存：命中 **`3,814,855` 次**（`3,179,796` 次 `gc_get` 持久缓存 + `635,059` 次同 chunk 复用，命中率 `54.8%`；待优化：`cb_rp_barrier` 不应使同 chunk `tbv` 失效，拆独立 CPU 写 epoch 可进一步拉高命中率）；
+   - RenderPass / 切分：`86` → **`64`** 通道/帧（**−25.6%**），TBDR 续传片 `35` 片（`6,813 µs`）→ **`13` 片（`5,007 µs`）**（**−26.5%**），`prof_now` 活跃 GPU `12,974` → **`11,636 µs`**（**−10.3%**），累计合并 `108,937` 次 `LOAD_OP_CLEAR`；
+   - `DM_VK_OCCLUSION=auto`：探测 `3,157` 次确认 `0` 次 `render_cond` 读取后自动跳过 **`1,420,782` 次**未消费遮挡查询；
+   - 注：热机连跑下 `sub_cpu p50` 仍为 `14.11 ms`，主因头号热点 `stage_set`（35.34%）留待 E2 P2 `VK_KHR_push_descriptor` 直砍。
+3. **《宝可梦传说 Z-A》（`1920×1080`）**：
+   - `nvn_piece_record_bad = 0`、`op 59` `[RED] = 0`、零崩溃；`frame p50 16.85 ms`（`sub_cpu p50 2.75 ms`）、TBDR 续传降至 `1` 片（`221 µs`），累计合并 `23,071` 次 `LOAD_OP_CLEAR`。
+
 ### 下一步
-1. 接入 Find X10 对《歧路旅人 2》《宝可梦 剑》《宝可梦传说 Z-A》做 E2 P0+P1 实机 A/B 对比（核验《剑》366 → ≤ 50 RenderPass、OT2 `tbuf_view` / 切分 / 遮挡查询收益与零视觉回归）。
-2. 随后推进 **E2 P2**（`VK_KHR_push_descriptor` 直砍 OT2 头号热点 `stage_set` 35.34% + `DM_VK_RECORDER=1` allowlist）。
+1. 推进 **E2 P2**（`VK_KHR_push_descriptor` 直砍 OT2 头号热点 `stage_set` 35.34% + `DM_VK_RECORDER=1` allowlist，顺带把 `tbuf_view` 同 chunk 缓存改为独立 CPU 写 epoch）。
