@@ -435,3 +435,25 @@
    - 全程顺利通过语言选择 → 捏脸 → 棱镜塔开场动画 → 列车车厢过场 → 过场黑屏切换（原 `4,290` 帧必崩点）→ **下车进入可操作 3D 密阿雷站站台**（`711–730 draws/帧`）并正常写出 `3.19 MB` 自动存档 `main`；
    - 累计借出 256 KB 命令段 **`20,480` 次**，**`nvn_piece_record_bad = 0`**（修复前 `>918,000` 次）、**`op 59` `[RED] = 0`**、**`FATAL / CRASH = 0`**；
    - 实测密阿雷站 3D 站台帧时 `p50 44.7–46.2 ms`（`GPU p50 11.5–11.8 ms`，`submit+present p50 41.1–42.4 ms`），证实下一步 E2 P1/P2 CPU 回放优化可释放充裕 GPU 余量（暂保持 `profile_unverified` 直至 E2 优化达标）。
+
+
+---
+
+## 2026-12-11 · Phase E2 P1（`karto-engine@9f95b1f07` · `tbuf_view` 缓存、`VK_KHR_dynamic_rendering` + `LOAD_OP_CLEAR` 合并、`DM_VK_OCCLUSION=auto`）
+
+### 已完成
+1. **引擎原生落地三项 P1 优化（[`wufulin/karto-engine@9f95b1f07`](https://github.com/wufulin/karto-engine/commit/9f95b1f076d18cba1a7a5fcc83ceb3f97dba11b5)，每项均配独立开关与回退）**：
+   - **P1.1 · `tbuf_view()` 格式能力缓存 + 两级 `VkBufferView` 复用**（开关 `DM_VK_TBUF_CACHE=0`）：静态缓存 `vkGetPhysicalDeviceFormatProperties`；为 `gc_blk` 启用 `VK_BUFFER_USAGE_UNIFORM_TEXEL_BUFFER_BIT`，对稳定只读 buffer texture 走 `gc_get` 写保护持久缓存 + 持久 `g_tbuf_views`（消除每 draw 拷贝及 `vk-done` 逐个 `vkDestroyBufferView`），对动态只读 buffer texture 走同 chunk epoch 内复用（`C->tbv[64]`）。
+   - **P1.2 · `VK_KHR_dynamic_rendering` + `LOAD_OP_CLEAR` 合并 + 细粒度屏障 + `MID_DRAWS=192`**（开关 `DM_VK_DYNAMIC_RENDERING=0`，扩展/特征/入口缺失自动回退 `VkRenderPass`）：
+     - 在 `vkb()` 探测启用 `VK_KHR_dynamic_rendering` 与 `VK_EXT_dynamic_rendering_unused_attachments`（扩充 `dext[28]`）；
+     - 适配 `pipe_make`、`prewarm_thread`、`clear_pipe`、`cdz_pipe` 挂载 `VkPipelineRenderingCreateInfoKHR`，并在 `gfx_vk_rec.inc` 中新增 `R_BEGINREND` / `R_ENDREND` 异步录制支持；
+     - 主渲染通道 `rp_prepare_` 跳过 `VkRenderPass` / `VkFramebuffer` 创建，全屏无 mask 的 `clear_color_pass` / `clear_ds_pass` 在 `!P.active` 时延迟合并到 `rp_start()` 的 `VK_ATTACHMENT_LOAD_OP_CLEAR`（消除 TBDR 冗余 `LOAD_OP_LOAD` 与零绘制清屏浪费），并在换 RT / 非绘制操作时通过 `rp_flush_clears()` 安全冲刷；
+     - 用精确图形阶段屏障 `cb_rp_barrier()` / `cb_rp_end_barrier()` 替代 `VkSubpassDependency` 的 `ALL_COMMANDS` 全管线屏障，并将动态渲染默认 `g_mid_draws` 由 `64` 调优至 `192`（仍可由 `DM_VK_MID_DRAWS` 覆盖）。
+   - **P1.3 · 未消费遮挡查询自动跳过**（开关 `DM_VK_OCCLUSION=auto|precise|any|0`，默认 `auto`）：观察前 `2,048` 次 `samples-passed` report，若 `OP_RENDER_COND` 读取为 `0` 则自动切入零查询路径（省去 Mali 数百万次遮挡查询）；一旦任意时刻出现 `render_cond` 读取则立刻锁定恢复硬件查询。
+2. **主仓同步与编译/门禁验证**：
+   - 更新 [.upstream-ref](.upstream-ref) 至 `9f95b1f076d18cba1a7a5fcc83ceb3f97dba11b5`；
+   - Android NDK `28.2.13676358` ARM64 交叉编译 `dmhost` 与 `libdmhost_0100A3501946E000.so` 零警告零错误通过，验证 `3/3` `PT_LOAD` 16 KB 对齐；`t_nvn` 通过 `664/664`；五大验证门禁全绿。
+
+### 下一步
+1. 接入 Find X10 对《歧路旅人 2》《宝可梦 剑》《宝可梦传说 Z-A》做 E2 P0+P1 实机 A/B 对比（核验《剑》366 → ≤ 50 RenderPass、OT2 `tbuf_view` / 切分 / 遮挡查询收益与零视觉回归）。
+2. 随后推进 **E2 P2**（`VK_KHR_push_descriptor` 直砍 OT2 头号热点 `stage_set` 35.34% + `DM_VK_RECORDER=1` allowlist）。
