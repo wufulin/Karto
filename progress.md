@@ -503,3 +503,33 @@
   1. 每帧仍有 **`~1,545` 次** `tbuf_view` 未命中缓存触发每 draw `vkCreateBufferView` + `vkDestroyBufferView`（46.6% miss）；
   2. 每帧 **`~4,021` 次** `ucopy` miss 与 **`~8,935` 次** `ucopy` 字节比对（`DM_VK_UB_TRUST` 未启，arena + shadow 双拷）；
   3. 叠加计划内 **P3 `VK_EXT_extended_dynamic_state{,2,3}` + `VK_EXT_graphics_pipeline_library`** 进一步压低管线切换与编译毛刺。
+
+---
+
+## 2026-12-12 · Phase E2 P2.5（`karto-engine@adfd67da5` · 《宝可梦传说 Z-A》GPU 驱动管线专项剖析与通用回放优化）
+
+### 背景
+- Find X10 上《宝可梦传说 Z-A》（`0100F43008C44000`）密阿雷车站 3D 场景基线仅 **`20.43 FPS`（p50 `20.13 FPS`，`frame p50 49.69 / p95 55.18 ms`，`@nvn_ms 43.91 ms`，`@proc_cpu_ms 77.13 ms`）**。
+- 经 `simpleperf` 与引擎计数剖析，锁定七类通用回放瓶颈：GPU 快照回读走非缓存 arena（`vk-done` `14.80 ms/帧`）、`nvn_dirty.c prep_write` 线性扫池、每帧 150 次 Transform Feedback 逐次开/关通道与死拷贝、每帧 2 次 GPU 间接绘制管线 drain、`c0[0x644]` 补丁切碎 49 个 RenderPass、写回表 `O(N_wb)` 扫描（`fwd_hit` / `stream_fwd` / `dep_log` / `chunk_hits` / `wb_promote`）、以及每帧 `22.8 MB` 动态顶点缓冲 + `8.58 MB` 常量缓冲双拷与标量 16→32 位索引扩宽。
+
+### 已完成
+1. **引擎原生落地七项通用 MIT 优化（[`wufulin/karto-engine@adfd67da5`](https://github.com/wufulin/karto-engine/commit/adfd67da537caa6b058527b27715affa9411111f)，全部配备独立开关与安全回退）**：
+   - **GPU 快照缓存回读**（`w->gsnap`，开关 `DM_VK_GSNAP_RB=0`）：`vk-done` 写回落地耗时 `14.80 → 2.2 ms/帧`（**−85%**）。
+   - **`nvn_dirty.c` `prep_write()` 线程局部 O(1) 池缓存**：通过全部 6 套宿主机并发/槽复用单测（`t_nvn` + 5 组 `t_dirty_*`）。
+   - **Transform Feedback 通道合批 + GPU 直连转发 + 全步长死拷贝消除**（`DM_VK_TF_BATCH=0` / `DM_VK_TF_FWD=0`、`tf_full`）：150 次 TF 共享 1 个空通道，跳过 `6.65 MB/帧` 冗余拷贝。
+   - **GPU 间接绘制转发 + SPIR-V `c0[0x644]` `BaseInstance` 重写**（`DM_VK_DRAW_IND_FWD=0`、`DM_VK_SPV_BINST=0`，新增自包含头文件 `dm/android/spv_binst.h`）：全量审计 Z-A `spv.zip` 28,603 份着色器中全部 `775` 个 VS（`1,550/1,550` 模块通过 `spirv-val --target-env vulkan1.2`），消除 100% GPU drain（`guest reads of draws: 0/0`）与 `49` 次 RenderPass 断裂（`121.9 → 71.8`）。
+   - **O(1) 增量 2048 位 `wb_filter` + 64 KiB 粒度写回倒排索引 + `dep_log`/`wb_promote` 短路**（`DM_VK_WB_INDEX=0`，通过 `test_wb_filter.py` 10/10）。
+   - **基于 `VK_EXT_external_memory_host` 的分块零拷贝顶点/索引/UBO 缓冲**（`DM_VK_EXT_HOST_MEM=0`、`DM_VK_VBUF_HOST=0`、`DM_VK_UBO_HOST=0`）：16 MB/8 MB 步进分块，按 64 KiB 块 dirty-tracking 隔离静态与动态区，动态区记录精确 4 KiB 页位图并在 `chunk_submit()` 一次性合批 `vkFlushMappedMemoryRanges`（`234 → 7.5 次/帧`，仅 `0.95 ms/帧`），`bind_vbufs` 拷贝降 **−97%**，`ucopy` 拷贝从 `8.58 MB` 降至 **`0.29 MB/帧`（−96.6%）**。
+   - **原生宽度 16/32 位直接索引路径 + ARM64 NEON 上下界扫描**（`idx_minmax_u16` / `idx_minmax_u32`）：`vk_draw_` 热点占比由 `9.7%` 压至 `2.8%`。
+2. **主仓同步与门禁**：更新 [.upstream-ref](.upstream-ref) 至 `adfd67da537caa6b058527b27715affa9411111f`（`0` 补丁），刷新 [design/profiles_index.json](design/profiles_index.json)，五大门禁全绿。
+
+### Find X10 实机三作验证（2026-12-12，`karto-engine@adfd67da5`，均零崩溃、零新增 `[RED]`、画面逐像素正常）
+1. **《宝可梦传说 Z-A》（密阿雷车站 3D 站台 · 同存档 `e2_verify_save`，最终干净包 `za_final`）**：
+   - **稳态（Find X10 默认省电 ~1.2 GHz）**：FPS **`20.43` → `38.45 FPS`（+88.2%，p50 `20.13` → `38.45 FPS`）**，`frame_ms` **`49.69 / p95 55.18 ms` → `26.01 / p95 29.99 ms`**，`@nvn_ms` **`43.91` → `19.08 ms`（−56.5%）**，`@sub_cpu_ms` `19.81` → `17.39 ms`，`@proc_cpu_ms` **`77.13` → `58.57 ms`（−24.1%）**。
+   - **高频窗口（2.7–2.9 GHz，如游戏空间/性能模式）**：同场景可达 **`~49–50 FPS`**（`frame_ms ~20.1 ms`，`@sub_cpu_ms ~10.6 ms`，`@proc_cpu_ms ~29.1 ms`）。
+   - **A/B 确认**：`DM_VK_RECORDER=1` 在 Z-A 上仅 +1 FPS 却增耗 +8.5 ms 总 CPU，不加入白名单。
+2. **《宝可梦 剑》（化朗镇民居 3D 室内 · `e1_saves/postwick_out`）**：
+   - `FPS = 56.79 (p50 59.89)`（基线 `56.88 / p50 59.56`），`@sub_cpu_ms` `7.83 → 7.48 ms`，`@proc_cpu_ms` `25.80 → 24.82 ms`，零新增 `[RED]`，0 drains。
+3. **《歧路旅人 2》（雷剑将开场战场 · `e1_saves/ot2_hikari`）**：
+   - `FPS = 50.03 (p50 51.24)`（基线 `51.55 / p50 52.54`），`0` `[RED]`，`0` drains，零拷贝直绑 `627 万` 次 UBO 与 `43 万` 次 VB 均画面正常。
+- 已确认 Find X10 三款游戏均已清除 `env.txt` 与临时 `.tsv`，并保留最终优化版 Z-A APK 安装在机内（不触碰玩家真存档）。
