@@ -1,6 +1,6 @@
 # 08 · 自研引擎 `karto-engine` 架构与实施规范
 
-> **状态**：**Phase E0a 建仓切换与 Phase E0b 全量合并（550 Profile，`wufulin/karto-engine@cc99704a9d0f`）已完成 Find X10 + Mac 实机回归**（Win11 RTX 4060 离线待补测、iOS 延后），**Phase E1 Find X10 剖析与闸门 GE1 已达成**（详录见 [phase-e1-profiling-report.md](reviews/phase-e1-profiling-report.md)，E2/E3 优先级与阈值已锁定并回填至 [feature_list.json](../feature_list.json)；决策见 [D-016](05-decision-log.md)）。本文已按 [2026-12-10 独立审阅](reviews/2026-12-10-d016-engine-spec-review.md) 修订。
+> **状态**（2026-12-12）：**Phase E0a 建仓切换与 Phase E0b 全量合并（550 Profile）已完成 Find X10 + Mac 实机回归**（Win11 RTX 4060 离线待补测、iOS 延后）；**Phase E1 Find X10 剖析与闸门 GE1 已达成**（详录见 [phase-e1-profiling-report.md](reviews/phase-e1-profiling-report.md)）；**Phase E2 已原生落地 P0 / P1 / P2 / P2.5 并同步锁定 [`wufulin/karto-engine@adfd67da5`](https://github.com/wufulin/karto-engine/commit/adfd67da537caa6b058527b27715affa9411111f)**（涵盖 ARM64 TBI 掩码、`op 59` 通道保活、`tbuf_view` 缓存、`VK_KHR_dynamic_rendering` + `LOAD_OP_CLEAR` 合并、`DM_VK_OCCLUSION=auto`、`VK_KHR_push_descriptor` + Mali `v1.r54p1` 绕过、`DM_VK_RECORDER=auto` 白名单、TF 合批、GPU 间接绘制与 SPIR-V `BaseInstance` 重写、O(1) 写回索引、`VK_EXT_external_memory_host` 零拷贝 VB/UBO 与 NEON 索引扫描，已完成 Find X10 三作实机验证，详录见 [progress.md](../progress.md)），剩余 **E2 P3**（`EDS` + `GPL` 及剩余热点）与 Win11 RTX 4060 回归验证。决策见 [D-016](05-decision-log.md)，本文已按 [2026-12-10 独立审阅](reviews/2026-12-10-d016-engine-spec-review.md) 修订。
 > **两个目标**：① 降低 Android（Mali / 骁龙）的掉帧与发热；② 增加能玩的游戏数量（nxnative Profile 与 Switch 2）。
 > **原则**：先剖析、后优化；Profile 收录数不等于可玩；所有帧率、耗时、电流、温度只写实测值。
 
