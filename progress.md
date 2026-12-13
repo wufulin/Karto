@@ -435,3 +435,101 @@
    - 全程顺利通过语言选择 → 捏脸 → 棱镜塔开场动画 → 列车车厢过场 → 过场黑屏切换（原 `4,290` 帧必崩点）→ **下车进入可操作 3D 密阿雷站站台**（`711–730 draws/帧`）并正常写出 `3.19 MB` 自动存档 `main`；
    - 累计借出 256 KB 命令段 **`20,480` 次**，**`nvn_piece_record_bad = 0`**（修复前 `>918,000` 次）、**`op 59` `[RED] = 0`**、**`FATAL / CRASH = 0`**；
    - 实测密阿雷站 3D 站台帧时 `p50 44.7–46.2 ms`（`GPU p50 11.5–11.8 ms`，`submit+present p50 41.1–42.4 ms`），证实下一步 E2 P1/P2 CPU 回放优化可释放充裕 GPU 余量（暂保持 `profile_unverified` 直至 E2 优化达标）。
+
+
+---
+
+## 2026-12-11 · Phase E2 P1（`karto-engine@9f95b1f07` · `tbuf_view` 缓存、`VK_KHR_dynamic_rendering` + `LOAD_OP_CLEAR` 合并、`DM_VK_OCCLUSION=auto`）
+
+### 已完成
+1. **引擎原生落地三项 P1 优化（[`wufulin/karto-engine@9f95b1f07`](https://github.com/wufulin/karto-engine/commit/9f95b1f076d18cba1a7a5fcc83ceb3f97dba11b5)，每项均配独立开关与回退）**：
+   - **P1.1 · `tbuf_view()` 格式能力缓存 + 两级 `VkBufferView` 复用**（开关 `DM_VK_TBUF_CACHE=0`）：静态缓存 `vkGetPhysicalDeviceFormatProperties`；为 `gc_blk` 启用 `VK_BUFFER_USAGE_UNIFORM_TEXEL_BUFFER_BIT`，对稳定只读 buffer texture 走 `gc_get` 写保护持久缓存 + 持久 `g_tbuf_views`（消除每 draw 拷贝及 `vk-done` 逐个 `vkDestroyBufferView`），对动态只读 buffer texture 走同 chunk epoch 内复用（`C->tbv[64]`）。
+   - **P1.2 · `VK_KHR_dynamic_rendering` + `LOAD_OP_CLEAR` 合并 + 细粒度屏障 + `MID_DRAWS=192`**（开关 `DM_VK_DYNAMIC_RENDERING=0`，扩展/特征/入口缺失自动回退 `VkRenderPass`）：
+     - 在 `vkb()` 探测启用 `VK_KHR_dynamic_rendering` 与 `VK_EXT_dynamic_rendering_unused_attachments`（扩充 `dext[28]`）；
+     - 适配 `pipe_make`、`prewarm_thread`、`clear_pipe`、`cdz_pipe` 挂载 `VkPipelineRenderingCreateInfoKHR`，并在 `gfx_vk_rec.inc` 中新增 `R_BEGINREND` / `R_ENDREND` 异步录制支持；
+     - 主渲染通道 `rp_prepare_` 跳过 `VkRenderPass` / `VkFramebuffer` 创建，全屏无 mask 的 `clear_color_pass` / `clear_ds_pass` 在 `!P.active` 时延迟合并到 `rp_start()` 的 `VK_ATTACHMENT_LOAD_OP_CLEAR`（消除 TBDR 冗余 `LOAD_OP_LOAD` 与零绘制清屏浪费），并在换 RT / 非绘制操作时通过 `rp_flush_clears()` 安全冲刷；
+     - 用精确图形阶段屏障 `cb_rp_barrier()` / `cb_rp_end_barrier()` 替代 `VkSubpassDependency` 的 `ALL_COMMANDS` 全管线屏障，并将动态渲染默认 `g_mid_draws` 由 `64` 调优至 `192`（仍可由 `DM_VK_MID_DRAWS` 覆盖）。
+   - **P1.3 · 未消费遮挡查询自动跳过**（开关 `DM_VK_OCCLUSION=auto|precise|any|0`，默认 `auto`）：观察前 `2,048` 次 `samples-passed` report，若 `OP_RENDER_COND` 读取为 `0` 则自动切入零查询路径（省去 Mali 数百万次遮挡查询）；一旦任意时刻出现 `render_cond` 读取则立刻锁定恢复硬件查询。
+2. **主仓同步与编译/门禁验证**：
+   - 更新 [.upstream-ref](.upstream-ref) 至 `9f95b1f076d18cba1a7a5fcc83ceb3f97dba11b5`；
+   - Android NDK `28.2.13676358` ARM64 交叉编译 `dmhost` 与 `libdmhost_0100A3501946E000.so` 零警告零错误通过，验证 `3/3` `PT_LOAD` 16 KB 对齐；`t_nvn` 通过 `664/664`；五大验证门禁全绿。
+
+### Find X10 实机对比验证（2026-12-11，`karto-engine@9f95b1f07`，三款均零崩溃、零视觉回归、`op 59` / `nvn_piece_record_bad` 归 0）
+1. **《宝可梦 剑》（化朗镇民居 3D 室内 · 同场景 `364 draws/帧`）**：
+   - RenderPass 数：`366` → **`46`**（**−87.4%**，达标 GE2 ≤ 50）；
+   - TBDR 续传片：`324` 片（`10,831 µs`）→ **`4` 片（`1,560 µs`）**（**−85.6%**）；
+   - `prof_now` 活跃 GPU：`14,375 µs` → **`9,761 µs`**（**−32.1%**）；
+   - `GPU p50`：`15.36 ms` → **`12.44 ms`**（**−19.0%**）；`sub_cpu p50`：`10.41 ms` → **`8.06 ms`**（**−22.6%**）；`frame p50`：`17.85 ms` → **`16.83 ms`**；累计合并 `67,508` 次 `LOAD_OP_CLEAR`。
+2. **《歧路旅人 2》（雷剑将战场 · 同场景 `2,056 draws/帧`）**：
+   - `tbuf_view` 缓存：命中 **`3,814,855` 次**（`3,179,796` 次 `gc_get` 持久缓存 + `635,059` 次同 chunk 复用，命中率 `54.8%`；待优化：`cb_rp_barrier` 不应使同 chunk `tbv` 失效，拆独立 CPU 写 epoch 可进一步拉高命中率）；
+   - RenderPass / 切分：`86` → **`64`** 通道/帧（**−25.6%**），TBDR 续传片 `35` 片（`6,813 µs`）→ **`13` 片（`5,007 µs`）**（**−26.5%**），`prof_now` 活跃 GPU `12,974` → **`11,636 µs`**（**−10.3%**），累计合并 `108,937` 次 `LOAD_OP_CLEAR`；
+   - `DM_VK_OCCLUSION=auto`：探测 `3,157` 次确认 `0` 次 `render_cond` 读取后自动跳过 **`1,420,782` 次**未消费遮挡查询；
+   - 注：热机连跑下 `sub_cpu p50` 仍为 `14.11 ms`，主因头号热点 `stage_set`（35.34%）留待 E2 P2 `VK_KHR_push_descriptor` 直砍。
+3. **《宝可梦传说 Z-A》（`1920×1080`）**：
+   - `nvn_piece_record_bad = 0`、`op 59` `[RED] = 0`、零崩溃；`frame p50 16.85 ms`（`sub_cpu p50 2.75 ms`）、TBDR 续传降至 `1` 片（`221 µs`），累计合并 `23,071` 次 `LOAD_OP_CLEAR`。
+
+### 下一步
+1. 推进 **E2 P2**（`VK_KHR_push_descriptor` + `tbuf_view` 独立 CPU 写 epoch + `DM_VK_RECORDER=auto` allowlist）。
+
+---
+
+## 2026-12-11 · Phase E2 P2（`karto-engine@4d9cb72f0` · `VK_KHR_push_descriptor`、Mali 驱动绕过、`tbuf_view` 独立 CPU 写 epoch、`DM_VK_RECORDER=auto` 白名单）
+
+### 已完成
+1. **引擎原生落地三项 P2 优化（[`wufulin/karto-engine@4d9cb72f0`](https://github.com/wufulin/karto-engine/commit/4d9cb72f068d7cc6c58965c6d2730c733770b691)，均配独立开关与回退）**：
+   - **P2.0 · `tbuf_view` 同 chunk 缓存独立 CPU 写 epoch + `stage_set` 无纹理锁消除**：新增 `g_cpu_wr_ep`（仅在 `mtl_sub_copy` / `mtl_sub_fill` / `OP_UPDATE_UB` 写 guest 内存时递增，不再受 GPU pass 屏障误清空），`TBV_CH_MAX` 由 `64` 扩至 `128`；`stage_set()` 在 `s->ntx == 0 && s->nim == 0` 时跳过 `g_reg_mu` 互斥锁。
+   - **P2.1 · `VK_KHR_push_descriptor` + 异步录制 `R_PUSHDESC` + Mali `v1.r54p1` 驱动 Bug 绕过**（开关 `DM_VK_PUSH_DESC=0`；若 `DM_VK_SET_REUSE=1` 或驱动 `maxPushDescriptors < 8` 自动关闭）：
+     - `sh_get()` 为符合条件（`!ndyn && !modvsf && (set & 3) <= 1 && tot <= maxPushDescriptors`）的着色器创建 `dsl_push`；
+     - `pipe_make()` 每条图形管线布局择最热阶段作为唯一 push set（优先 FS `i=1`，无 FS 如阴影 pass 时退选 VS `i=0`），`cpipe_make()` 为计算 set 0 启用 `dsl_push`；`stage_set()` 走 `pset == NULL` 直包 `g_push_buf` 跳过 `ds_get` 与 `vkUpdateDescriptorSets`，并同步适配 `gfx_vk_mesh.inc` / `gfx_vk_meshemu.inc` / `gfx_vk_rec.inc`（`R_PUSHDESC`）；
+     - **Mali `v1.r54p1` 驱动崩溃定位与修复**：OT2 战场首次进入阴影 depth-only pass（`setLayoutCount == 1` 推 `set=0`）后切回着色 pass 推 `set=1` 时，Mali 驱动在 `libGLES_mali.so+0x9bf97c`（`addr=0x5c`）触发 `SIGSEGV`；以独立 NDK 复现程序 0.1 秒精确复现并确认系驱动未校验 `set < prev_layout->setLayoutCount` 直接解引用 `prev_layout->sets[1]`（`NULL+0x5c`）。在 `pipe_make()` 中开启 `g_push_desc` 时保底 `nset >= 2`（`sets[1]` 以 `g_empty_dsl` 填充）彻底消除崩溃。
+   - **P2.2 · `DM_VK_RECORDER=auto` 按游戏白名单启用**（开关 `DM_VK_RECORDER=0|1|auto`，显式 `0`/`1` 始终覆盖）：当前仅收录 E1/E2 实测高 draw CPU 瓶颈作《歧路旅人 2》（`0100A3501946E000`）。
+2. **主仓同步**：更新 [.upstream-ref](.upstream-ref) 至 `4d9cb72f068d7cc6c58965c6d2730c733770b691`（`0` 补丁），刷新 [design/profiles_index.json](design/profiles_index.json)。
+
+### Find X10 实机三作验证（2026-12-11，`karto-engine@4d9cb72f0`，均零崩溃、零视觉回归、`DM_VK_SET_STATS=1` 零异常）
+1. **《歧路旅人 2》（雷剑将战场 720p · 默认配置 `DM_VK_PUSH_DESC=1` + `DM_VK_RECORDER=auto`，`7,627` 帧）**：
+   - 累计 **`6,067,340` 次** `vkCmdPushDescriptorSetKHR` 调用，**`0` 崩溃、`0` `[RED]`**，描述符校验 `0 / 9,989,875` 异常；战场画面正常。
+   - 每帧分配/回收描述符集由 ~3,300 降至 **`1,238`**（**−62.5%**）；`tbuf_view` 同 chunk 缓存命中 **`1,052,529` 次**（战场约 `370` 次/帧，总缓存命中 `510.6 万` 次）。
+   - 同温热机 A/B 对比（同开 `DM_VK_RECORDER=auto`，战场尾 600 帧）：`DM_VK_PUSH_DESC=0` → **`1`**：FPS `49.57` → **`50.67`**（尾 300 帧 `48.69` → **`50.27`**），`frame p50` `19.49` → **`19.09 ms`**（300 帧稳态 `18.09 ms`），`frame p95` `28.12` → **`27.26 ms`**，`sub_cpu p50` `13.07` → **`12.65 ms`**（`p95` `19.71` → **`18.32 ms`**，`log` 300 帧均值 `11.21–11.64 ms`）。
+2. **《宝可梦 剑》（化朗镇民居 3D 室内 720p · 默认配置，`5,400+` 帧）**：
+   - 累计 **`1,339,885` 次** `vkCmdPushDescriptorSetKHR` 调用，描述符校验 `0 / 3,384,417` 异常，零崩溃、零视觉回归、零 Vulkan/op-59 `[RED]`。
+   - 每帧描述符集降至 **`321`**（较 P1 −53%），`sub_cpu p50` `8.05` → **`7.96 ms`**（300 帧稳态室内 **`7.75 ms`**，回放线程 `7.44 ms`），`sub_cpu p95` `10.24` → **`9.54 ms`**，`frame p50` 稳态 `16.79 ms`（600 帧含过渡 `17.02 ms`），`passes = 50.7`。
+   - **A/B 验证 `DM_VK_RECORDER=1`**：开启后虽把 `sub_cpu p50` 压至 `6.44 ms`，但每帧 `1.32 ms` drain 同步开销导致帧率反向退化（`54.89` → `52.93 fps`，`frame p50` `17.02` → `17.62 ms`），**确认不将《剑》加入白名单**。
+3. **《宝可梦传说 Z-A》（密阿雷站 3D 站台 `722 draws/帧`，`1,653` 帧）**：
+   - 累计 **`583,006` 次** `vkCmdPushDescriptorSetKHR` 调用，`0` 崩溃、`nvn_piece_record_bad = 0`、`op 59 [RED] = 0`，描述符校验 `0 / 1,351,112` 异常，3D 密阿雷站台画面正常无伪影。
+
+### 当前 GE2 差距与下一步（E2 P3 线索）
+- 已清理 Find X10 三作测试 `env.txt` 与临时 `.tsv` 文件；Win11 RTX 4060 主机仍离线，GE2 暂未关闭。
+- 实测计数器显示 OT2 战场剩余约 `2–3 ms` CPU 差距集中在两处高频热路径，为下一轮 **E2 P3** 提供精确量化切入点：
+  1. 每帧仍有 **`~1,545` 次** `tbuf_view` 未命中缓存触发每 draw `vkCreateBufferView` + `vkDestroyBufferView`（46.6% miss）；
+  2. 每帧 **`~4,021` 次** `ucopy` miss 与 **`~8,935` 次** `ucopy` 字节比对（`DM_VK_UB_TRUST` 未启，arena + shadow 双拷）；
+  3. 叠加计划内 **P3 `VK_EXT_extended_dynamic_state{,2,3}` + `VK_EXT_graphics_pipeline_library`** 进一步压低管线切换与编译毛刺。
+
+---
+
+## 2026-12-12 · Phase E2 P2.5（`karto-engine@adfd67da5` · 《宝可梦传说 Z-A》GPU 驱动管线专项剖析与通用回放优化）
+
+### 背景
+- Find X10 上《宝可梦传说 Z-A》（`0100F43008C44000`）密阿雷车站 3D 场景基线仅 **`20.43 FPS`（p50 `20.13 FPS`，`frame p50 49.69 / p95 55.18 ms`，`@nvn_ms 43.91 ms`，`@proc_cpu_ms 77.13 ms`）**。
+- 经 `simpleperf` 与引擎计数剖析，锁定七类通用回放瓶颈：GPU 快照回读走非缓存 arena（`vk-done` `14.80 ms/帧`）、`nvn_dirty.c prep_write` 线性扫池、每帧 150 次 Transform Feedback 逐次开/关通道与死拷贝、每帧 2 次 GPU 间接绘制管线 drain、`c0[0x644]` 补丁切碎 49 个 RenderPass、写回表 `O(N_wb)` 扫描（`fwd_hit` / `stream_fwd` / `dep_log` / `chunk_hits` / `wb_promote`）、以及每帧 `22.8 MB` 动态顶点缓冲 + `8.58 MB` 常量缓冲双拷与标量 16→32 位索引扩宽。
+
+### 已完成
+1. **引擎原生落地七项通用 MIT 优化（[`wufulin/karto-engine@adfd67da5`](https://github.com/wufulin/karto-engine/commit/adfd67da537caa6b058527b27715affa9411111f)，全部配备独立开关与安全回退）**：
+   - **GPU 快照缓存回读**（`w->gsnap`，开关 `DM_VK_GSNAP_RB=0`）：`vk-done` 写回落地耗时 `14.80 → 2.2 ms/帧`（**−85%**）。
+   - **`nvn_dirty.c` `prep_write()` 线程局部 O(1) 池缓存**：通过全部 6 套宿主机并发/槽复用单测（`t_nvn` + 5 组 `t_dirty_*`）。
+   - **Transform Feedback 通道合批 + GPU 直连转发 + 全步长死拷贝消除**（`DM_VK_TF_BATCH=0` / `DM_VK_TF_FWD=0`、`tf_full`）：150 次 TF 共享 1 个空通道，跳过 `6.65 MB/帧` 冗余拷贝。
+   - **GPU 间接绘制转发 + SPIR-V `c0[0x644]` `BaseInstance` 重写**（`DM_VK_DRAW_IND_FWD=0`、`DM_VK_SPV_BINST=0`，新增自包含头文件 `dm/android/spv_binst.h`）：全量审计 Z-A `spv.zip` 28,603 份着色器中全部 `775` 个 VS（`1,550/1,550` 模块通过 `spirv-val --target-env vulkan1.2`），消除 100% GPU drain（`guest reads of draws: 0/0`）与 `49` 次 RenderPass 断裂（`121.9 → 71.8`）。
+   - **O(1) 增量 2048 位 `wb_filter` + 64 KiB 粒度写回倒排索引 + `dep_log`/`wb_promote` 短路**（`DM_VK_WB_INDEX=0`，通过 `test_wb_filter.py` 10/10）。
+   - **基于 `VK_EXT_external_memory_host` 的分块零拷贝顶点/索引/UBO 缓冲**（`DM_VK_EXT_HOST_MEM=0`、`DM_VK_VBUF_HOST=0`、`DM_VK_UBO_HOST=0`）：16 MB/8 MB 步进分块，按 64 KiB 块 dirty-tracking 隔离静态与动态区，动态区记录精确 4 KiB 页位图并在 `chunk_submit()` 一次性合批 `vkFlushMappedMemoryRanges`（`234 → 7.5 次/帧`，仅 `0.95 ms/帧`），`bind_vbufs` 拷贝降 **−97%**，`ucopy` 拷贝从 `8.58 MB` 降至 **`0.29 MB/帧`（−96.6%）**。
+   - **原生宽度 16/32 位直接索引路径 + ARM64 NEON 上下界扫描**（`idx_minmax_u16` / `idx_minmax_u32`）：`vk_draw_` 热点占比由 `9.7%` 压至 `2.8%`。
+2. **主仓同步与门禁**：更新 [.upstream-ref](.upstream-ref) 至 `adfd67da537caa6b058527b27715affa9411111f`（`0` 补丁），刷新 [design/profiles_index.json](design/profiles_index.json)，五大门禁全绿。
+
+### Find X10 实机三作验证（2026-12-12，`karto-engine@adfd67da5`，均零崩溃、零新增 `[RED]`、画面逐像素正常）
+1. **《宝可梦传说 Z-A》（密阿雷车站 3D 站台 · 同存档 `e2_verify_save`，最终干净包 `za_final`）**：
+   - **稳态（Find X10 默认省电 ~1.2 GHz）**：FPS **`20.43` → `38.45 FPS`（+88.2%，p50 `20.13` → `38.45 FPS`）**，`frame_ms` **`49.69 / p95 55.18 ms` → `26.01 / p95 29.99 ms`**，`@nvn_ms` **`43.91` → `19.08 ms`（−56.5%）**，`@sub_cpu_ms` `19.81` → `17.39 ms`，`@proc_cpu_ms` **`77.13` → `58.57 ms`（−24.1%）**。
+   - **高频窗口（2.7–2.9 GHz，如游戏空间/性能模式）**：同场景可达 **`~49–50 FPS`**（`frame_ms ~20.1 ms`，`@sub_cpu_ms ~10.6 ms`，`@proc_cpu_ms ~29.1 ms`）。
+   - **A/B 确认**：`DM_VK_RECORDER=1` 在 Z-A 上仅 +1 FPS 却增耗 +8.5 ms 总 CPU，不加入白名单。
+2. **《宝可梦 剑》（化朗镇民居 3D 室内 · `e1_saves/postwick_out`）**：
+   - `FPS = 56.79 (p50 59.89)`（基线 `56.88 / p50 59.56`），`@sub_cpu_ms` `7.83 → 7.48 ms`，`@proc_cpu_ms` `25.80 → 24.82 ms`，零新增 `[RED]`，0 drains。
+3. **《歧路旅人 2》（雷剑将开场战场 · `e1_saves/ot2_hikari`）**：
+   - `FPS = 50.03 (p50 51.24)`（基线 `51.55 / p50 52.54`），`0` `[RED]`，`0` drains，零拷贝直绑 `627 万` 次 UBO 与 `43 万` 次 VB 均画面正常。
+- 已确认 Find X10 三款游戏均已清除 `env.txt` 与临时 `.tsv`，并保留最终优化版 Z-A APK 安装在机内（不触碰玩家真存档）。
