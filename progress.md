@@ -574,3 +574,22 @@
 ### 当前状态与下一步
 - `wufulin win11`（RTX 4060）仍离线，**E0a / E0b / E2** 保持 `pending` 待 Win11 回归补测；OT2 720p 热稳态 `sub_cpu p50` 已压至 `10.26 ms`（距 E1 设定的 `<= 9.8 ms` 目标仅差 `0.46 ms`，且在 `SKIN 35–36 °C` 热态下跑出 `57.37 FPS p50`）。
 - 后续可根据优先级推进 **Phase E3（Vulkan BC1–3→ASTC 4×4 降耗与显存优化 + ADPF 调优 + 桌面 Turnip UI）**，或在 Win11 上线后一口气补齐 `GE0a / GE0b / GE2` 回归并验证 RTX 4060 下 `DM_VK_GPL=auto`（`fastLinking=1`）快速链接收益。
+
+---
+
+## 2026-12-13 · 修复 Android / Windows Vulkan `DMSH_SBLEN_BANK`（c27）缺失导致《宝可梦传说 Z-A》中文字幕与菜单全消失（`karto-engine@343e4b2a0c56`）
+
+### 背景与根因
+- OPPO Find X10 上《宝可梦传说 Z-A》（`0100F43008C44000`）全部游戏对话与菜单文字均未渲染。
+- 经 SPIR-V 反编译与 Find X10 帧级 dump 定位：离线着色器翻译器 `dmsh_xlate` 开启 `TranslationFlags.MetalStorageBounds`，会在每个游戏 SSBO 读写/原子指令前插入常量缓冲槽 **27（`DMSH_SBLEN_BANK`，`dmsh_abi.h`）** 的 `(idx + c27[2*slot]) < c27[2*slot+1]` 越界保护。Z-A Android 着色器集中共有 **656 个着色器**声明使用 `slot 27`，包括动态字形顶点着色器 `c7ee515f1d3883a0`（`main#BNSH@0x3ef8000#var0`，从 `vp_s0` 读取字形四边形位置/尺寸/颜色/UV/层索引）。
+- Android Vulkan 与 Windows `droidplay-x64` 共用的 `dm/android/gfx_vk_draw.inc` `stage_set()` 未处理 `slot == DMSH_SBLEN_BANK`，落入 16 字节全零回退（`[dump] c27: no source, 16 bytes`），导致 `inBounds` 恒为假、所有 SSBO 读返回 `0`，字形四边形全部塌缩不可见。
+
+### 已完成
+1. **引擎原生修复（[`wufulin/karto-engine@343e4b2a0c56`](https://github.com/wufulin/karto-engine/commit/343e4b2a0c563d216f417ba9a7c095f00e1be4e3)，基于含 Phase E2 P3 的 `5b0516a7c`）**：
+   - 新增纯 MIT 自包含头文件 `dm/android/sblen.h`（`VK_SBLEN_WORDS`、`vk_sblen_init`、`vk_sblen_put`，按 `dmsh_abi.h` 布局填充 `before = 0`、`total = min(bound_bytes >> 2, UINT32_MAX)` 并清零稀疏元数据尾段 `[64..191]`）。
+   - 在 `dm/android/gfx_vk_draw.inc` `stage_set()` 延迟至 `sbufs` 解析完成（覆盖 `gm_inplace` / `gm_inplace_w` 及转发缓冲）后写入 `DMSH_SBLEN_BANK`（c27），清零 `DMSH_TBIAS_BANK`（c26）至着色器声明长度，初始化 `dump_on()` 栈变量 `vb[0] = 0`，并将 `CB_MAX` 由 `20` 扩至 `22`（同步更新 `gfx_vk_mesh.inc` / `gfx_vk_meshemu.inc` 的 `dyn[CB_MAX]`）。
+   - 新增宿主机 C-via-ctypes 回归测试 `dm/tools/tests/test_vk_sblen.py`（4/4 通过）。
+2. **主仓同步**：更新 [.upstream-ref](.upstream-ref) 至 `343e4b2a0c563d216f417ba9a7c095f00e1be4e3`（`0` 补丁），刷新 [design/profiles_index.json](design/profiles_index.json)。
+3. **OPPO Find X10 实机复验（默认配置，无 `env.txt`，保留原存档）**：
+   - 对话框（「是密阿雷市啊！▼」）、教程弹窗（「记录（保存）」及多段中文正文/高亮/按键图标）、主菜单（「腰包」、「初次造访密阿雷市」、「₽10000」）、场景交互提示（「对话」）及底栏按键提示均清晰正常渲染。
+   - 使用最终推送的 `343e4b2a0c56` 重编并签名 16 KB 对齐 APK（`4 .so` 校验通过）覆盖安装至 Find X10，日志确认 `build: commit 343e4b2a0c56`、`force: 470 entries hit`，实跑 `1,800+` 帧稳态 `frame p50 24.68 / p95 28.06 ms`、`GPU p50 13.67 ms`、`852,631` 次 `vkCmdPushDescriptorSetKHR`，零着色器/描述符 `[RED]` 报错；已清理手机端临时诊断文件。
