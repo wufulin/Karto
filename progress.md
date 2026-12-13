@@ -533,3 +533,44 @@
 3. **《歧路旅人 2》（雷剑将开场战场 · `e1_saves/ot2_hikari`）**：
    - `FPS = 50.03 (p50 51.24)`（基线 `51.55 / p50 52.54`），`0` `[RED]`，`0` drains，零拷贝直绑 `627 万` 次 UBO 与 `43 万` 次 VB 均画面正常。
 - 已确认 Find X10 三款游戏均已清除 `env.txt` 与临时 `.tsv`，并保留最终优化版 Z-A APK 安装在机内（不触碰玩家真存档）。
+
+---
+
+## 2026-12-13 · Phase E2 P3（`karto-engine@5b0516a7c` · `EDS1/2/3`、4 段 `GPL`、零拷贝 `tbuf_view`、小 UBO 零拷贝与宿主池上限修复）
+
+### 已完成
+1. **引擎原生落地三项 P3 优化与两轮 `simpleperf` 热路径收口（[`wufulin/karto-engine@5b0516a7c`](https://github.com/wufulin/karto-engine/commit/5b0516a7c842c84bd63090c9917bae4d6d44b7fc)，全 MIT、全部配独立开关与回退）**：
+   - **P3.1 · `VK_EXT_extended_dynamic_state{,2,3}`（开关 `DM_VK_EDS=0|1`，默认 `1`）**：
+     - 在 `vk_try()` 逐位查询 EDS1/2/3 特性与 `dynamicPrimitiveTopologyUnrestricted`（OPPO Find X10 `Mali-G1-Ultra MC12` 实测支持 `EDS1 + EDS2 + EDS3.depthClampEnable`，`topoUnr=0`、`logicOp/polygonMode/a2c/cbEn/cbEq/cwm=0`），通过 `vkGetDeviceProcAddr` 加载全部入口（兼容 `VK_NO_PROTOTYPES` 与 Windows x64）。
+     - `pipe_key_eds_canon()` 将动态状态折叠出 `pipe_key`（`topoUnr=0` 时保持拓扑类内规范化，`k->tf != 0` 与 `mesh` 管线安全排除），`prewarm_thread()` 同步归一化 `.keys4` 记录；修复 `apipe_ok()` 读取真实 `D.ds.*` 状态；扩展 `g_bf.ok` 为 64 位去重掩码，并在 `gfx_vk_rec.inc` 中增加 `R_EDS_U32 / R_EDS_SOP / R_EDS_CBEN / R_EDS_CBEQ / R_EDS_CWM` 异步录制指令；适配 `gfx_vk_mesh.inc` 与 `gfx_vk_meshemu.inc`。
+   - **P3.2 · `VK_EXT_graphics_pipeline_library` 4 段管线库缓存与快速链接（开关 `DM_VK_GPL=0|1|auto`，默认 `auto`）**：
+     - 按 `VI / PR / FS / FO` 四段建立 `g_gpl_mu` 线程安全缓存（支持后台 `apipe_thread` 与 `prewarm_thread` 并发编译）、`VK_PIPELINE_LAYOUT_CREATE_INDEPENDENT_SETS_BIT_EXT` 独立集布局（保留 Mali `push_descriptor` `nset >= 2` 绕过）以及链接失败自动回退单体 `lm_pipeline()`。
+     - Find X10（Mali `fastLinking=0`）冷缓存实测验证 `DM_VK_GPL=1` 全部 `219` 条管线零回退（`VI=16, PR=78, FS=206, FO=42, fallback=0`）、`0 [RED]`、画面正常，但因驱动 `fastLinking=0` 链接编译耗时 `3,824 ms` vs 单体 `39 ms`，实测校准 `DM_VK_GPL=auto` 仅在 `fastLinking != 0`（如 RTX 4060 / Turnip）自动启用。
+   - **P3.3 · 零拷贝 `tbuf_view`、小 UBO 阈值下调与热路径收口**：
+     - 新增 `tbuf_host_get()`（开关 `DM_VK_TBUF_HOST=0|1`，默认 `1`）：为导入的 `VK_EXT_external_memory_host` 池块追加 `VK_BUFFER_USAGE_UNIFORM_TEXEL_BUFFER_BIT`（不兼容自动回退），在 `tbuf_view()` 中新增 L0 零拷贝路径 + 4,096 槽直映视图缓存 `g_tbv_fast` + 256 槽 NVN 格式表缓存，并在 `ib_pool_drop()` 中于 `all_wait()` 后安全销毁对应持久 `VkBufferView`（`tbuf_views_drop_buf()`）。
+     - 下调 `ubo_host_get()` 阈值至 `DM_VK_UBO_HOST_MIN=16`（默认 `16`，可用 `=128` 回退对比）并改为校验 `al <= avail`；在 `stage_set()` 零拷贝命中时跳过冗余 `mtl_addr()`（消除 `simpleperf` 实测 `tlsdesc_resolver_dynamic` 热点）。
+     - 将 `host_chunk_get()` 升级为 1,024 槽内联提示快路径、`ib_pool_flush_range()` 增加动态块免 `nvn_dirty_now()` 原子快路径；同时根据《宝可梦 剑》实测日志修复极小 `c1` 池（`< 64 KiB`）占满 `IB_POOL_MAX=128` 导致主 UBO 池无法零拷贝的问题（上限提至 `IB_POOL_MAX=512` 并跳过 `< 64 KiB` 小池）。
+2. **宿主机单测与主仓同步**：
+   - `engines/karto-engine/dm/gfx/tests/t_nvn`：**664 / 664 通过**；三款游戏 Android 宿主库（OT2 / 剑 / Z-A）均零告警通过 NDK 编译与 16 KiB 对齐验签。
+   - 推送 `wufulin/karto-engine@5b0516a7c842c84bd63090c9917bae4d6d44b7fc`，同步主仓 [.upstream-ref](.upstream-ref)（`0` 补丁）与文档进度。
+
+### Find X10 实机三作验证与独立开关 A/B（2026-12-13，`karto-engine@5b0516a7c`，零崩溃、零新增 `[RED]`、截图逐像素正常）
+1. **《歧路旅人 2》（雷剑将开场战场 720p · `e1_saves/ot2_hikari`，`2,056 draws / 64 passes`，末 600 帧）**：
+   - **P2.5 基线（`adfd67da5`）→ P3 全开（`5b0516a7c`）**：
+     - `FPS mean` **`51.81` → `56.68 FPS`（+4.87 FPS / +9.4%）**，`FPS p50` **`52.38` → `57.37 FPS`（+4.99 FPS / +9.5%）**
+     - `frame p50` **`19.09` → `17.43 ms`（−1.66 ms）**，`sub_cpu p50` **`12.70` → `10.26 ms`（−2.44 ms / −19.2%）**，`nvn p50` **`14.36` → `12.76 ms`（−1.60 ms）**，`proc_cpu p50` **`50.23` → `42.60 ms`（−7.63 ms / −15.2%）**，`0 [RED]`，稳态 `0 drains`（较 E1 热稳态基线 `13.14 ms` 已降 **−21.9%**）。
+     - 每帧逐 draw `tbuf_view` 创建由 `1,577` 降至 **`10`（−99.4%）**；每帧 `ucopy` 分配由 `2,719` 降至 **`43`（−98.4%）**；`pso_memo` 命中率 `94.0%`，`bf_pipeline` 跳过率 `93.4%`，动态状态去重 `97.1%`。
+   - **独立开关 A/B 与正确性校验（同机同二进制）**：
+     - **`DM_VK_EDS=1` vs `0`**：实机玩法 `54.55 → 56.68 FPS`（`+2.13 FPS`）、`sub_cpu p50` `11.30 → 10.26 ms`（`−1.04 ms`）、`sub_cpu p95` `20.78 → 17.16 ms`（`−3.62 ms`）；冷缓存（`--clear-pcache`）管线编译耗时 `67 → 39 ms`（`−41.8%`），`DM_VK_PSO_CHECK=1` 实测 **85,668 次 draw 校验 0 偏差**。
+     - **`DM_VK_GPL=1` vs `0`（冷缓存）**：`219` 条管线全部 4 段库成功链接（`VI=16, PR=78, FS=206, FO=42, fallback=0`），`0 [RED]`、画面正常，耗时 `3,824 ms` vs 单体 `39 ms`（验证 Mali `fastLinking=0` 下 `auto` 自动关闭正确）。
+     - **`DM_VK_TBUF_HOST=1` vs `0`**：`48.69 → 56.68 FPS`（`+7.99 FPS`）、`sub_cpu p50` `14.51 → 10.26 ms`（`−4.25 ms / −29.3%`）、每帧逐 draw `tbuf_view` 创建 `1,561 → 10`。
+     - **`DM_VK_UBO_HOST_MIN=16` vs `128`**：`sub_cpu p50` `10.63 → 10.26 ms`（`−0.37 ms`），累计 `ucopy` 分配由 `915.9 万（714 MB）` 降至 `19.1 万（240 MB，−97.9%）`。
+2. **《宝可梦 剑》（化朗镇民居 3D 室内 720p · `e1_saves/postwick_out`）**：
+   - 修复小池占满 `IB_POOL_MAX` 后，导入 chunk 由 `128`（饱和）降至 `13`，**`sub_cpu p50` 降至 `7.14 ms`（达成 GE2 `<= 7.3 ms` 门槛）**，`GPU p50` `11.75 ms`，`FPS p50` **`59.88 FPS`**，`frame p50` `16.70 ms`，`0` 新增 `[RED]`，截图画面正常。
+3. **《宝可梦传说 Z-A》（密阿雷车站 3D 站台 · `e2_verify_save`）**：
+   - 稳态 **`40.01 FPS mean / 39.90 FPS p50`**（`frame p50 25.06 ms`、`GPU p50 13.85 ms`、`0 drains`、`0` 崩溃），较 P2.5 稳态（`38.45 FPS`）继续提升 `+1.56 FPS`，截图画面正常。
+- 已核验 Find X10 三款游戏均已清除 `env.txt` 与临时 `.tsv`，不触碰玩家真存档。
+
+### 当前状态与下一步
+- `wufulin win11`（RTX 4060）仍离线，**E0a / E0b / E2** 保持 `pending` 待 Win11 回归补测；OT2 720p 热稳态 `sub_cpu p50` 已压至 `10.26 ms`（距 E1 设定的 `<= 9.8 ms` 目标仅差 `0.46 ms`，且在 `SKIN 35–36 °C` 热态下跑出 `57.37 FPS p50`）。
+- 后续可根据优先级推进 **Phase E3（Vulkan BC1–3→ASTC 4×4 降耗与显存优化 + ADPF 调优 + 桌面 Turnip UI）**，或在 Win11 上线后一口气补齐 `GE0a / GE0b / GE2` 回归并验证 RTX 4060 下 `DM_VK_GPL=auto`（`fastLinking=1`）快速链接收益。

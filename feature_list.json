@@ -1,6 +1,6 @@
 {
   "project": "Karto",
-  "updated": "2026-12-12",
+  "updated": "2026-12-13",
   "current_phase": "E",
   "phases": [
     {
@@ -243,9 +243,9 @@
         },
         {
           "id": "E2",
-          "title": "按 E1 结论做 Vulkan 回放优化（P0：op 59/状态 op 通道保活 + ctl_e TBI 掩码；P1：tbuf_view 缓存 + dynamic_rendering 剪枝/调优 MID_DRAWS + 未读遮挡查询自动跳过；P2：push_descriptor + 异步录制 allowlist；P2.5：TF 合批 + GPU 间接绘制/BaseInstance 重写 + O(1) 写回索引 + 零拷贝 host 几何/UBO；P3：EDS + GPL）",
+          "title": "按 E1 结论做 Vulkan 回放优化（P0：op 59/状态 op 通道保活 + ctl_e TBI 掩码；P1：tbuf_view 缓存 + dynamic_rendering 剪枝/调优 MID_DRAWS + 未读遮挡查询自动跳过；P2：push_descriptor + 异步录制 allowlist；P2.5：TF 合批 + GPU 间接绘制/BaseInstance 重写 + O(1) 写回索引 + 零拷贝 host 几何/UBO；P3：EDS1/2/3 + 4 段 GPL + 零拷贝 tbuf_view/小 UBO）",
           "status": "pending",
-          "verify": "GE2（已按 E1 报告锁定 Find X10 同场景阈值）：OT2 720p sub_cpu p50 较 E1 基线（冷 11.49 / 热稳态 13.14 ms）下降 >= 25%（<= 8.6 / 9.8 ms）且 frame p50 <= 17.0 ms（>= 58.5 fps）、p95 <= 22.0 ms、0 [RED]；剑 720p/1080p 渲染通道数 366 -> <= 50、GPU p50 较 15.36/18.00 ms 下降 >= 35%（<= 10.0/12.0 ms）、sub_cpu p50 较 10.41 ms 下降 >= 30%（<= 7.3 ms）、720p >= 59.0 fps、0 [RED]；Z-A nvn_piece_record_bad 归 0 且 3D 捏脸 p50 <= 17.0 ms；每项均配独立开关与按驱动禁用；RTX 4060 与 Find X10 零视觉回归。｜当前进展（2026-12-12，wufulin/karto-engine@adfd67da5，P0+P1+P2+P2.5 已原生落地并通过 Find X10 三作实机验证，均 0 崩溃、0 新增 [RED]、零视觉回归）：① 剑 720p RenderPass 366 -> 46、TBDR 续传 324 -> 4 片、sub_cpu p50 10.41 -> 7.48 ms、稳态 p50 59.89 fps；② Z-A nvn_piece_record_bad = 0、op 59 = 0，密阿雷车站 3D 稳态 20.43 -> 38.45 FPS（+88.2%，frame p50 49.69 -> 26.01 ms，@nvn_ms 43.91 -> 19.08 ms，高频窗口 ~49-50 FPS）；③ OT2 720p 描述符集 −62.5%、零拷贝 VB/UBO 生效（p50 51.24 fps），尚待 P3（EDS + GPL 及剩余 tbuf_view 优化）将 OT2 热稳态 sub_cpu p50 压至达标，并待 Win11 RTX 4060 上线补测后关闭"
+          "verify": "GE2（已按 E1 报告锁定 Find X10 同场景阈值）：OT2 720p sub_cpu p50 较 E1 基线（冷 11.49 / 热稳态 13.14 ms）下降 >= 25%（<= 8.6 / 9.8 ms）且 frame p50 <= 17.0 ms（>= 58.5 fps）、p95 <= 22.0 ms、0 [RED]；剑 720p/1080p 渲染通道数 366 -> <= 50、GPU p50 较 15.36/18.00 ms 下降 >= 35%（<= 10.0/12.0 ms）、sub_cpu p50 较 10.41 ms 下降 >= 30%（<= 7.3 ms）、720p >= 59.0 fps、0 [RED]；Z-A nvn_piece_record_bad 归 0 且 3D 捏脸 p50 <= 17.0 ms；每项均配独立开关与按驱动禁用；RTX 4060 与 Find X10 零视觉回归。｜当前进展（2026-12-13，wufulin/karto-engine@5b0516a7c，P0–P3 全部原生落地并通过 Find X10 三作实机与全部独立开关 A/B 验证，均 0 崩溃、0 新增 [RED]、零视觉回归）：① 剑 720p RenderPass 366 -> 45、IB_POOL_MAX 扩容跳过小池后 chunk 128 -> 13、sub_cpu p50 10.41 -> 7.14 ms（达成 <= 7.3 ms 门槛）、GPU p50 11.75 ms、稳态 p50 59.88 fps；② Z-A nvn_piece_record_bad = 0、op 59 = 0，密阿雷车站 3D 稳态 20.43 -> 40.01 FPS（+95.8%，p50 39.90 fps，GPU p50 13.85 ms，0 drains）；③ OT2 720p 战场在 P3 下由 P2.5 基线 51.81/52.38 跃升至 56.68 FPS mean / 57.37 FPS p50（frame p50 19.09 -> 17.43 ms，sub_cpu p50 12.70 -> 10.26 ms，较 E1 热稳态 13.14 ms 降 −21.9%，proc_cpu −15.2%，逐 draw tbuf_view 创建 1,577 -> 10，ucopy 分配 2,719 -> 43，PSO_CHECK 85,668 次 0 偏差，4 段 GPL 219 条零回退并已校准 auto 仅 fastLinking!=0 启用）；暂保持 pending 待 Win11 RTX 4060 上线补测（含 fastLinking=1 GPL 验证）并评估 OT2 剩余 0.46 ms 差距"
         },
         {
           "id": "E3",
