@@ -17,6 +17,7 @@ fn main() {
             commands::available_engines_for_game,
             commands::import_dropped_paths,
             commands::import_prod_keys,
+            commands::inspect_turnip_driver,
             commands::plan_export,
             commands::generate_and_backup_keystore,
             commands::import_keystore,

@@ -153,6 +153,9 @@ public final class ExportPipelineRunner: @unchecked Sendable {
             if request.androidExternalRomfs {
                 args.append("--romfs-beside")
             }
+            if let turnipURL = request.androidTurnipDriverURL {
+                args.append(contentsOf: ["--vk-driver", turnipURL.path])
+            }
             if !request.androidExportOnly {
                 args.append("--install-game-apk")
                 if let serial = request.targetDeviceSerial, !serial.isEmpty {

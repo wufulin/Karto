@@ -220,6 +220,8 @@ export function renderExportView(state) {
   const isSwitch2WithoutEngine = game.switchGeneration === "switch2" && !engines.some(isReadyEngine);
   const adb = state.adb || { kind: "noDevice", message: "用数据线连接手机，或使用无线调试" };
   const isMali = adb.device?.gpuVendor === "mali";
+  const blockedByMali = isMali && !cfg.androidExportOnly;
+  const hasTurnipFile = !blockedByMali && cfg.bundleTurnip && Boolean(cfg.turnipDriver);
   const isLarge = (game.totalSizeBytes || 0) >= 2 * 1024 ** 3;
   const selectedCount = (cfg.windowsSelected ? 1 : 0) + (cfg.androidSelected ? 1 : 0);
   const showCrossArchSaveWarn = cfg.windowsSelected
@@ -287,7 +289,7 @@ export function renderExportView(state) {
         <button class="drawer-toggle" data-action="toggle-drawer">
           <span style="font-weight:800">${cfg.drawerOpen ? "▾" : "▸"} 引擎与高级调优</span>
           <span style="font-size:12px;color:var(--karto-color-text-secondary)">
-            当前：${cfg.windowsSelected ? `Windows ${esc(selectedWinEngine?.shortName || "未选")}` : "未选 Windows"}${cfg.androidSelected ? " · Android 通用引擎（karto-engine 免 JDK）" : ""}
+            当前：${cfg.windowsSelected ? `Windows ${esc(selectedWinEngine?.shortName || "未选")}` : "未选 Windows"}${cfg.androidSelected ? ` · Android 通用引擎（karto-engine 免 JDK${hasTurnipFile ? " + Turnip" : ""}）` : ""}
           </span>
         </button>
         ${cfg.drawerOpen ? `
@@ -326,11 +328,24 @@ export function renderExportView(state) {
             ${cfg.androidSelected ? `
               <div style="display:flex;flex-direction:column;gap:8px;padding-top:6px;border-top:1px solid var(--karto-color-border)">
                 <div class="section-label">Android 选项（karto-engine · 免 JDK mkapk）</div>
-                <label style="display:flex;align-items:center;gap:8px;font-size:12.5px;color:${isMali ? "var(--karto-color-text-tertiary)" : "var(--karto-color-text-primary)"}">
-                  <input type="checkbox" ${isMali ? "disabled" : ""} ${!isMali && cfg.bundleTurnip ? "checked" : ""} data-action="toggle-turnip">
-                  <span>随包附带 Turnip 驱动</span>
-                  <span style="font-size:11.5px;color:var(--karto-color-text-tertiary)">${isMali ? "当前设备为 Mali GPU，不适用（已自动置灰）" : "仅适用于 Adreno GPU"}</span>
-                </label>
+                <div style="display:flex;flex-direction:column;gap:6px">
+                  <label style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:12.5px;color:${blockedByMali ? "var(--karto-color-text-tertiary)" : "var(--karto-color-text-primary)"}">
+                    <input type="checkbox" ${blockedByMali ? "disabled" : ""} ${!blockedByMali && cfg.bundleTurnip ? "checked" : ""} data-action="toggle-turnip">
+                    <span>随包附带 Turnip 驱动</span>
+                    <span class="chip warn">待 Adreno 真机补测</span>
+                    <span style="font-size:11.5px;color:var(--karto-color-text-tertiary)">${blockedByMali ? "当前设备为 Mali GPU，不适用（切换为「只导出文件」可为骁龙设备打包）" : "仅骁龙 Adreno 生效（Mali 设备启动时自动回退系统驱动）"}</span>
+                  </label>
+                  ${!blockedByMali && (cfg.bundleTurnip || cfg.turnipDriver || cfg.turnipError) ? `
+                    <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding-left:22px">
+                      <button class="btn sm" type="button" data-action="pick-turnip-driver">${cfg.turnipDriver ? "更换驱动包…" : "导入驱动包 (.adpkg.zip / .so)…"}</button>
+                      ${cfg.turnipDriver ? `
+                        <span class="chip ok">${esc(cfg.turnipDriver.summaryText)}</span>
+                        <button class="btn sm" type="button" data-action="clear-turnip-driver">移除</button>
+                      ` : (!cfg.turnipError ? `<span style="font-size:11.5px;color:var(--karto-color-text-tertiary)">尚未选择驱动文件（未选时保持系统 Vulkan 驱动）</span>` : "")}
+                    </div>
+                    ${cfg.turnipError ? `<div style="padding-left:22px;font-size:11.5px;color:var(--karto-color-state-error, #ff6b6b)">${esc(cfg.turnipError)}</div>` : ""}
+                  ` : ""}
+                </div>
                 <label style="display:flex;align-items:center;gap:8px;font-size:12.5px">
                   <input type="checkbox" ${cfg.externalRomfs ? "checked" : ""} data-action="toggle-romfs">
                   <span>大游戏数据外置（.romfs 放在 APK 旁边）</span>

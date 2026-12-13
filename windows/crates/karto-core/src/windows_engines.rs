@@ -188,6 +188,8 @@ pub struct WindowsExportRequest {
     pub windows_engine: Option<WindowsEngineOption>,
     pub android_export_only: bool,
     pub android_external_romfs: bool,
+    #[serde(default)]
+    pub android_turnip_driver_path: Option<String>,
     pub target_device_serial: Option<String>,
     pub target_device_name: Option<String>,
     pub export_root_dir: Option<String>,
@@ -409,6 +411,14 @@ pub fn build_command_plan(
             if request.android_external_romfs {
                 args.push("--romfs-beside".into());
             }
+            if let Some(drv) = request
+                .android_turnip_driver_path
+                .as_deref()
+                .filter(|s| !s.trim().is_empty())
+            {
+                args.push("--vk-driver".into());
+                args.push(drv.to_string());
+            }
             if !request.android_export_only {
                 args.push("--install-game-apk".into());
                 if let Some(serial) = request
@@ -552,6 +562,7 @@ mod tests {
             windows_engine: Some(WindowsEngineOption::DroidplayX64),
             android_export_only: true,
             android_external_romfs: false,
+            android_turnip_driver_path: None,
             target_device_serial: None,
             target_device_name: None,
             export_root_dir: None,
@@ -585,6 +596,7 @@ mod tests {
             windows_engine: Some(WindowsEngineOption::TotkPcRecomp),
             android_export_only: false,
             android_external_romfs: true,
+            android_turnip_driver_path: Some("D:\\Drivers\\turnip-25.1.0.adpkg.zip".into()),
             target_device_serial: Some("FINDX10".into()),
             target_device_name: Some("OPPO Find X10".into()),
             export_root_dir: None,
@@ -601,6 +613,8 @@ mod tests {
                 .unwrap();
         assert!(and_plan.arguments.contains(&"--game-apk".to_string()));
         assert!(and_plan.arguments.contains(&"--romfs-beside".to_string()));
+        assert!(and_plan.arguments.contains(&"--vk-driver".to_string()));
+        assert!(and_plan.arguments.contains(&"D:\\Drivers\\turnip-25.1.0.adpkg.zip".to_string()));
         assert!(and_plan.arguments.contains(&"--install-game-apk".to_string()));
         assert_eq!(
             and_plan.env_overrides.get("KARTO_DEX_TEMPLATE").map(String::as_str),

@@ -13,12 +13,14 @@ import {
   importDroppedPaths,
   importKeystore,
   inspectGameSaves,
+  inspectTurnipDriver,
   launchGameOnPhone,
   launchWindowsGame,
   listenBuildEvents,
   listenNativeDrop,
   openPathPicker,
   openSaveDialog,
+  openTurnipDriverPicker,
   previewSaveArchive,
   probeAdbDevices,
   probeHostAndToolchains,
@@ -57,6 +59,8 @@ const state = {
     androidExportOnly: false,
     externalRomfs: true,
     bundleTurnip: false,
+    turnipDriver: null,
+    turnipError: null,
     drawerOpen: false,
   },
   modal: null,
@@ -190,6 +194,8 @@ async function openExportPage() {
     androidExportOnly: state.adb?.kind !== "ready" && state.adb?.kind !== "multipleDevices",
     externalRomfs: (game.totalSizeBytes || 0) >= 2 * 1024 ** 3,
     bundleTurnip: false,
+    turnipDriver: null,
+    turnipError: null,
     drawerOpen: false,
   };
   state.view = "export";
@@ -341,6 +347,8 @@ async function launchExportSession() {
 
   if (IS_LIVE_TAURI) {
     try {
+      const blockedByMali = state.adb?.device?.gpuVendor === "mali" && !cfg.androidExportOnly;
+      const turnipPath = !blockedByMali && cfg.bundleTurnip && cfg.turnipDriver ? cfg.turnipDriver.sourcePath : null;
       await startExportSession({
         titleId: game.titleId,
         displayName: game.title,
@@ -351,6 +359,7 @@ async function launchExportSession() {
         windowsEngine: cfg.windowsEngine,
         androidExportOnly: cfg.androidExportOnly,
         androidExternalRomfs: cfg.externalRomfs,
+        androidTurnipDriverPath: turnipPath,
         targetDeviceSerial: state.adb?.device?.serial || null,
         targetDeviceName: state.adb?.device?.displayName || null,
         exportRootDir: null,
@@ -503,8 +512,44 @@ document.addEventListener("click", async (ev) => {
         state.exportConfig.externalRomfs = !state.exportConfig.externalRomfs;
         render();
         break;
-      case "toggle-turnip":
-        state.exportConfig.bundleTurnip = !state.exportConfig.bundleTurnip;
+      case "toggle-turnip": {
+        const next = !state.exportConfig.bundleTurnip;
+        state.exportConfig.bundleTurnip = next;
+        if (next && !state.exportConfig.turnipDriver) {
+          const picked = await openTurnipDriverPicker();
+          if (picked) {
+            try {
+              const path = Array.isArray(picked) ? picked[0] : picked;
+              state.exportConfig.turnipDriver = await inspectTurnipDriver(path);
+              state.exportConfig.turnipError = null;
+            } catch (err) {
+              state.exportConfig.turnipError = String(err);
+            }
+          }
+        }
+        render();
+        break;
+      }
+      case "pick-turnip-driver": {
+        const picked = await openTurnipDriverPicker();
+        if (picked) {
+          try {
+            const path = Array.isArray(picked) ? picked[0] : picked;
+            state.exportConfig.turnipDriver = await inspectTurnipDriver(path);
+            state.exportConfig.turnipError = null;
+            state.exportConfig.bundleTurnip = true;
+            showToast("已验证并载入 Turnip 自定义驱动");
+          } catch (err) {
+            state.exportConfig.turnipError = String(err);
+          }
+          render();
+        }
+        break;
+      }
+      case "clear-turnip-driver":
+        state.exportConfig.turnipDriver = null;
+        state.exportConfig.turnipError = null;
+        state.exportConfig.bundleTurnip = false;
         render();
         break;
       case "run-preflight":

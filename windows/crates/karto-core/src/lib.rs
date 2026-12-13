@@ -19,6 +19,7 @@ pub mod save_types;
 pub mod save_vault;
 pub mod storage;
 pub mod toolchain;
+pub mod turnip;
 pub mod windows_engines;
 pub mod x64_toolchain;
 
