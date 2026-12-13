@@ -166,30 +166,96 @@ public struct ExportEngineDrawerView: View {
 
     private var turnipOptionRow: some View {
         let device = deviceStore.activeDevice
+        let blockedByMali = session.isTurnipBlockedByTargetDevice
         let note: String
-        if let dev = device {
-            if dev.gpuVendor.supportsTurnip {
-                note = "当前设备为 \(dev.gpuModel)（MVP 阶段暂不随包捆绑 Turnip，留待后续版本）"
-            } else {
-                let gpuName = dev.gpuModel.isEmpty ? dev.gpuVendor.displayName : dev.gpuModel
-                note = "当前设备是 \(gpuName)，不适用（自动置灰）"
-            }
+        if blockedByMali, let dev = device {
+            let gpuName = dev.gpuModel.isEmpty ? dev.gpuVendor.displayName : dev.gpuModel
+            note = "当前设备是 \(gpuName)，不适用（切换为「只导出文件」可为骁龙设备打包）"
+        } else if let dev = device, dev.gpuVendor.supportsTurnip {
+            note = "当前设备为 \(dev.gpuModel) · 仅 Adreno 生效"
         } else {
-            note = "未连接设备，暂时无法判断 GPU 厂商"
+            note = "仅骁龙 Adreno 生效（Mali 设备启动时自动回退系统驱动）"
         }
 
-        return HStack(spacing: 10) {
-            Toggle(isOn: .constant(false)) {
-                Text("随包附带 Turnip 驱动")
-                    .font(.manrope(13, .medium))
-            }
-            .toggleStyle(.checkbox)
-            .disabled(true)
-            .foregroundStyle(KartoTheme.textTertiary)
+        return VStack(alignment: .leading, spacing: 7) {
+            HStack(spacing: 10) {
+                Toggle(isOn: Binding(
+                    get: { !blockedByMali && session.androidBundleTurnip },
+                    set: { enabled in
+                        guard !blockedByMali else { return }
+                        session.androidBundleTurnip = enabled
+                        if enabled, session.androidTurnipDriver == nil,
+                           let picked = MacDesktopHelpers.pickTurnipDriverFile() {
+                            _ = session.selectTurnipDriver(at: picked)
+                        }
+                    }
+                )) {
+                    Text("随包附带 Turnip 驱动")
+                        .font(.manrope(13, .medium))
+                }
+                .toggleStyle(.checkbox)
+                .disabled(blockedByMali)
+                .foregroundStyle(blockedByMali ? KartoTheme.textTertiary : KartoTheme.textPrimary)
 
-            Text(note)
-                .font(.manrope(12, .regular))
-                .foregroundStyle(KartoTheme.textTertiary)
+                Text("待 Adreno 真机补测")
+                    .font(.manrope(10.5, .bold))
+                    .foregroundStyle(Color(red: 0.992, green: 0.902, blue: 0.541))
+                    .padding(.horizontal, 6)
+                    .padding(.vertical, 2)
+                    .background(RoundedRectangle(cornerRadius: 5, style: .continuous).fill(KartoTheme.stateWarn.opacity(0.14)))
+
+                Text(note)
+                    .font(.manrope(12, .regular))
+                    .foregroundStyle(KartoTheme.textTertiary)
+                    .lineLimit(1)
+            }
+
+            if !blockedByMali && (session.androidBundleTurnip || session.androidTurnipDriver != nil || session.androidTurnipError != nil) {
+                HStack(spacing: 8) {
+                    Button {
+                        if let picked = MacDesktopHelpers.pickTurnipDriverFile() {
+                            _ = session.selectTurnipDriver(at: picked)
+                        }
+                    } label: {
+                        Text(session.androidTurnipDriver == nil ? "导入驱动包 (.adpkg.zip / .so)…" : "更换驱动包…")
+                            .font(.manrope(12, .semibold))
+                            .foregroundStyle(KartoTheme.textPrimary)
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 5)
+                            .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(Color.white.opacity(0.06)))
+                            .overlay(RoundedRectangle(cornerRadius: 7, style: .continuous).stroke(KartoTheme.border, lineWidth: 1))
+                    }
+                    .buttonStyle(.plain)
+
+                    if let info = session.androidTurnipDriver {
+                        Text(info.summaryText)
+                            .font(.manrope(12, .medium))
+                            .foregroundStyle(KartoTheme.stateOk)
+                            .lineLimit(1)
+
+                        Button {
+                            session.clearTurnipDriver()
+                        } label: {
+                            Text("移除")
+                                .font(.manrope(11.5, .medium))
+                                .foregroundStyle(KartoTheme.textTertiary)
+                        }
+                        .buttonStyle(.plain)
+                    } else if session.androidTurnipError == nil {
+                        Text("尚未选择驱动文件（未选时保持系统 Vulkan 驱动）")
+                            .font(.manrope(12, .regular))
+                            .foregroundStyle(KartoTheme.textTertiary)
+                    }
+                }
+                .padding(.leading, 22)
+
+                if let err = session.androidTurnipError {
+                    Text(err)
+                        .font(.manrope(12, .medium))
+                        .foregroundStyle(KartoTheme.stateError)
+                        .padding(.leading, 22)
+                }
+            }
         }
     }
 

@@ -27,6 +27,9 @@ public final class ExportSessionStore: ObservableObject {
     @Published public var drawerExpanded: Bool = false
     @Published public var androidExportOnly: Bool = false
     @Published public var androidForceExternalRomfs: Bool = false
+    @Published public var androidBundleTurnip: Bool = false
+    @Published public var androidTurnipDriver: TurnipDriverInfo?
+    @Published public var androidTurnipError: String?
     @Published public var iosExportOnly: Bool = false
 
     // MARK: - Inline Preflight State
@@ -134,7 +137,11 @@ public final class ExportSessionStore: ObservableObject {
             parts.append("Mac \(effectiveMacEngine(for: game).shortName)")
         }
         if androidSelected {
-            parts.append("Android 通用引擎")
+            if effectiveAndroidTurnipDriverURL != nil {
+                parts.append("Android 通用引擎 + Turnip")
+            } else {
+                parts.append("Android 通用引擎")
+            }
         }
         if iosSelected {
             parts.append("iOS 26+ 共享壳")
@@ -151,6 +158,36 @@ public final class ExportSessionStore: ObservableObject {
         }
         macEngineOverride = nil
         showPreflight = false
+    }
+
+    public var isTurnipBlockedByTargetDevice: Bool {
+        guard !androidExportOnly, let dev = deviceStore.activeDevice else { return false }
+        return !dev.gpuVendor.supportsTurnip
+    }
+
+    public var effectiveAndroidTurnipDriverURL: URL? {
+        guard androidSelected, androidBundleTurnip, !isTurnipBlockedByTargetDevice else { return nil }
+        return androidTurnipDriver?.sourceURL
+    }
+
+    @discardableResult
+    public func selectTurnipDriver(at url: URL) -> Bool {
+        do {
+            let info = try TurnipDriverValidator.inspect(at: url)
+            androidTurnipDriver = info
+            androidTurnipError = nil
+            androidBundleTurnip = true
+            return true
+        } catch {
+            androidTurnipError = error.localizedDescription
+            return false
+        }
+    }
+
+    public func clearTurnipDriver() {
+        androidTurnipDriver = nil
+        androidTurnipError = nil
+        androidBundleTurnip = false
     }
 
     // MARK: - Inline Preflight Helpers (Steps live in ExportSessionPreflight.swift)
@@ -281,7 +318,8 @@ public final class ExportSessionStore: ObservableObject {
             iosDeviceID: appleDeviceStore.activeDevice?.id,
             iosDeviceName: appleDeviceStore.activeDevice?.displayName,
             iosSigningTeamID: appleDeviceStore.activeSigningTeam?.id,
-            iosShellBundleID: appleDeviceStore.shellBundleID
+            iosShellBundleID: appleDeviceStore.shellBundleID,
+            androidTurnipDriverURL: effectiveAndroidTurnipDriverURL
         )
 
         activeGame = game

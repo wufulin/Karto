@@ -17,6 +17,7 @@ use karto_core::storage::{
     self, GameStorageSurvey, StorageDeletablePartId, StorageFreeResult,
 };
 use karto_core::toolchain::{self, HostArchAssessment, ToolchainReport};
+use karto_core::turnip::{self, TurnipDriverInfo};
 use karto_core::windows_engines::{
     self, PlannedCommand, WindowsEngineDescriptor, WindowsEngineOption, WindowsExportRequest,
 };
@@ -196,6 +197,11 @@ pub fn import_prod_keys(
     path: String,
 ) -> Result<ProdKeysValidationResult, String> {
     import_prod_keys_internal(&state.paths, Path::new(&path))
+}
+
+#[tauri::command]
+pub fn inspect_turnip_driver(path: String) -> Result<TurnipDriverInfo, String> {
+    turnip::inspect_turnip_driver(Path::new(&path)).map_err(|e| e.to_string())
 }
 
 fn import_prod_keys_internal(

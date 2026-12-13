@@ -10,6 +10,7 @@ use karto_core::prod_keys;
 use karto_core::save_adb;
 use karto_core::save_vault::{self, SaveSlotKind};
 use karto_core::toolchain;
+use karto_core::turnip;
 use karto_core::windows_engines::{self, WindowsEngineOption, WindowsExportRequest};
 use std::env;
 use std::fs;
@@ -74,6 +75,22 @@ fn main() -> ExitCode {
                 ExitCode::FAILURE
             }
         }
+        "inspect-turnip" => {
+            let Some(path) = args.get(1) else {
+                eprintln!("Usage: karto-core-cli inspect-turnip <path/to/turnip.adpkg.zip|.so>");
+                return ExitCode::from(2);
+            };
+            match turnip::inspect_turnip_driver(Path::new(path)) {
+                Ok(info) => {
+                    println!("{}", serde_json::to_string_pretty(&info).unwrap());
+                    ExitCode::SUCCESS
+                }
+                Err(err) => {
+                    eprintln!("inspect-turnip failed: {err}");
+                    ExitCode::FAILURE
+                }
+            }
+        }
         "plan-export" => {
             let title_id = args.get(1).cloned().unwrap_or_else(|| "0100A3501946E000".into());
             let source = args.get(2).cloned().unwrap_or_else(|| "D:\\Dumps\\Game".into());
@@ -95,6 +112,7 @@ fn main() -> ExitCode {
                 windows_engine: windows_engines::default_windows_engine(&title_id, gen),
                 android_export_only: true,
                 android_external_romfs: true,
+                android_turnip_driver_path: None,
                 target_device_serial: None,
                 target_device_name: None,
                 export_root_dir: None,

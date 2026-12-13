@@ -593,3 +593,29 @@
 3. **OPPO Find X10 实机复验（默认配置，无 `env.txt`，保留原存档）**：
    - 对话框（「是密阿雷市啊！▼」）、教程弹窗（「记录（保存）」及多段中文正文/高亮/按键图标）、主菜单（「腰包」、「初次造访密阿雷市」、「₽10000」）、场景交互提示（「对话」）及底栏按键提示均清晰正常渲染。
    - 使用最终推送的 `343e4b2a0c56` 重编并签名 16 KB 对齐 APK（`4 .so` 校验通过）覆盖安装至 Find X10，日志确认 `build: commit 343e4b2a0c56`、`force: 470 entries hit`，实跑 `1,800+` 帧稳态 `frame p50 24.68 / p95 28.06 ms`、`GPU p50 13.67 ms`、`852,631` 次 `vkCmdPushDescriptorSetKHR`，零着色器/描述符 `[RED]` 报错；已清理手机端临时诊断文件。
+
+---
+
+## 2026-12-14 · Phase E3（`karto-engine@c3396c3a2` · Vulkan BC1–3→ASTC 4×4 GPU 转码、PSNR 闸门、ADPF 热余量调优、双端 Turnip UI 与闸门 GE3 达成）
+
+### 已完成
+1. **E3.1 · 纯 MIT Vulkan BC1–3→ASTC 4×4 计算着色器转码 + ETC2 / EAC 评估 + PSNR ≥ 38 dB 画质闸门（[`wufulin/karto-engine@c3396c3a2edb`](https://github.com/wufulin/karto-engine/commit/c3396c3a2edba1b6f897005c645371fb80761b72)）**：
+   - 新增 `dm/android/shaders/bc2astc.comp`（纯 32 位 Vulkan 1.1 GLSL，通过 `spirv-val` 与 200,000 随机块逐比特一致单测 `t_bc2astc --unit` 821/821，严禁 Apache-2.0 `astc-encoder`）、`dm/gfx/tex/nvn_bc_xlat.{h,c}` 与 `dm/android/gfx_vk_bc2astc.inc`。
+   - 支持 `DM_VK_BC_MODE=astc|decode|etc2|astc+eac`（兼容 `DM_NO_BC_ASTC=0` / `DM_VK_BC_EAC=1`，BC6H/BC7 保持 `bcdec`）、`<DM_ROOT>/bc3_keep_rgba8.tsv`（`nvn_texkey`）保留规则、分层/全块 `PSNR >= 38.0 dB` 门禁及 `etc2 -> astc -> rgba8` 原地 `vkCmdBlitImage` 无损回退；修复 Game Freak / Trinity 对所有压缩贴图置位 `NVN_TEXTURE_FLAGS_IMAGE` 的误排除。
+   - **OPPO Find X10 三作多模式显存与 100% 全块 PSNR 实测**：
+     - 《歧路旅人 2》（雷剑将战场 720p）：`astc` 转码 `502–550` 张节省 **74.5%–74.7%**（`113.0 vs 444.1 MB` RGBA8，`DM_VK_MEMREPORT` `device memory` `1,016.2 → 744.6 MB` 净省 `271.6 MB`，`PSNR min 38.00 / mean 54.87–55.51 dB`，`101–161` 张 UE4 通道打包遮罩自动原地回退 RGBA8）；`etc2` 节省 **80.0%**（`89.0 vs 444.7 MB`，`42` 张级联回退 ASTC，因流式 CPU 编码 FPS 降至 `43.36`，确立 GPU `astc` 为默认、`etc2`/`astc+eac` 为可选）。
+     - 《宝可梦 剑》（化朗镇室内 720p）：`astc` `135/135` 张节省 **74.8%**（`12.9 vs 51.2 MB`，`PSNR min 39.60 / mean 61.40 dB`，`0` 回退）；`etc2` 节省 **85.5%**（`7.2 vs 49.5 MB`）；`astc+eac` 另转码 `64` 张 BC4–5 节省 `49.0%`。
+     - 《宝可梦传说 Z-A》（密阿雷站 3D）：`astc` `35/35` 张节省 **74.9%**（`13.9 vs 55.6 MB`，`PSNR min 40.76 / mean 59.06 dB`，`0` 回退）。
+2. **E3.2 · ADPF 32 帧滚动窗口线程集修复与 1 Hz `AThermal_getThermalHeadroom` 平滑退坡**：
+   - `dm/android/plat_android.c` 升级为 32 帧滚动位图评分 + `APerformanceHint_setThreads` 原地更新（上限 8 线程，`DM_VK_ADPF_THREADS=rolling|legacy`），在 `hle_nvn.c` / `hle_hid.c` 低开销采样活跃 guest 线程，拦截 `< 8 ms` 音频混音线程覆盖帧目标，并按 Find X10 实测校准 `0.58–0.66`（`LIGHT`）至 `1.00` 热余量平滑退坡与单帧毛刺阻尼。
+   - 真机日志确认：《宝可梦 剑》会话补齐为 **5 线程**（纳入 `NVN queue replay`）、《歧路旅人 2》纳入 **6 线程**、《Z-A》纳入 **8 线程**（密阿雷站 `FPS p50` 由 `39.90` 升至 **`42.88 FPS`**）；同时隔离定位 Mali `v1.r54p1` 驱动在开启诊断扩展 `DM_VK_MEMREPORT=1` 时的万帧级内部跟踪累积现象并记入报告。
+3. **GE3 · 15 分钟 × 3 轮真机功耗、放电电流与温升终验基准**（详录见 [docs/reviews/phase-e3-mobile-power-astc-report.md](docs/reviews/phase-e3-mobile-power-astc-report.md)）：
+   - **《宝可梦 剑》720p 三轮中位数**：**`P_total = 3.153 W`**（`r1 3.153 / r2 3.153 / r3 3.113 W`，较 E1 `4.26 W` **−26.0%**，达成 `≤ 3.8 W`），电池放电电流 **`197.2 mA`（−54.8%）**，**`FPS p50 = 59.99`**（`16.67 ms`），15 分钟 `SKIN ΔT = +0.95 °C`、`BATTERY ΔT = +0.8 °C`，全程 45 分钟 `thermal_status = 0`。
+   - **《歧路旅人 2》720p**：同温 30 秒 **`P_total = 4.468 W`**（较 `5.25 W` **−14.9%**，达成 `≤ 4.6 W`，电流 **−26.8%**）；**15 分钟 × 3 轮热稳态中位数**：`FPS p50 = 52.14`（高于 E1 热稳态 `49.29`），同高 VBUS 档电流 **`208.7 mA`（−13.8%）**，单帧能耗 `104.1 → 95.3 mJ/帧`（`−8.5%`，退坡前 `92.4 mJ` `−11.2%`），高热稳态 15 分钟 `SKIN ΔT = +1.04 °C`（较 E1 5 分钟 `+2.90 °C` **下降 −1.86 °C ≥ 1.5 °C**），累计 >21 万帧 `0 [RED]`、零内存泄漏，测毕已完整还原手机状态并清除全部临时文件。
+4. **E3.3 · 双端桌面启动器 Turnip 驱动导入 UI 与 `--vk-driver` 16 KB 对齐打包**：
+   - 新增 macOS（[TurnipDriverPackage.swift](frontend/Sources/KartoCore/TurnipDriverPackage.swift) + `ExportSessionStore` + `ExportEngineDrawerView`）、Windows 11（[turnip.rs](windows/crates/karto-core/src/turnip.rs) + Tauri `inspect_turnip_driver` + 离线 UI）与引擎 `--vk-driver` + `mkapk.py`/`build_apk.py` 任意路径 `.so` 16 KB `ZIP_STORED` 对齐、Mali 真机直装自动置灰及 [test_e3_turnip_packaging.py](tools/tests/test_e3_turnip_packaging.py) 金样单测，双端统一如实标注 **「待 Adreno 真机补测」**。
+5. **主仓同步与五大门禁**：锁定 [.upstream-ref](.upstream-ref) 至 `c3396c3a2edba1b6f897005c645371fb80761b72`（`0` 补丁），刷新 [design/profiles_index.json](design/profiles_index.json)，五大门禁全绿。
+
+### 下一步
+1. 启动 **Phase E4（Switch 2 Profile 39 位地址分配器验证、内置与样本 mesh / meshemu 着色器全量 `spirv-val` 离线校验、Mac 与 Win11 启动器按平台显示兼容徽章 · 闸门 GE4）**。
+2. 待 `wufulin win11`（RTX 4060）上线后补齐 **E0a / E0b / E2** Windows 端回归测试并关闭 `GE0a / GE0b / GE2`。

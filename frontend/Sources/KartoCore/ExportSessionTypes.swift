@@ -174,6 +174,7 @@ public struct ExportBuildRequest: Equatable, Sendable {
     public let macEngine: MacEngineOption
     public let androidExportOnly: Bool
     public let androidExternalRomfs: Bool
+    public let androidTurnipDriverURL: URL?
     public let targetDeviceSerial: String?
     public let targetDeviceName: String?
     public let iosExportOnly: Bool
@@ -202,7 +203,8 @@ public struct ExportBuildRequest: Equatable, Sendable {
         iosDeviceID: String? = nil,
         iosDeviceName: String? = nil,
         iosSigningTeamID: String? = nil,
-        iosShellBundleID: String = BrandConfig.iosShellBundleID
+        iosShellBundleID: String = BrandConfig.iosShellBundleID,
+        androidTurnipDriverURL: URL? = nil
     ) {
         self.titleID = titleID
         self.displayName = displayName
@@ -213,6 +215,7 @@ public struct ExportBuildRequest: Equatable, Sendable {
         self.macEngine = macEngine
         self.androidExportOnly = androidExportOnly
         self.androidExternalRomfs = androidExternalRomfs
+        self.androidTurnipDriverURL = androidTurnipDriverURL
         self.targetDeviceSerial = targetDeviceSerial
         self.targetDeviceName = targetDeviceName
         self.exportRootDirectory = exportRootDirectory

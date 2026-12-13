@@ -519,6 +519,34 @@ export async function openPathPicker(directory = false) {
   return null;
 }
 
+export async function openTurnipDriverPicker() {
+  if (IS_LIVE_TAURI && window.__TAURI__?.dialog?.open) {
+    return window.__TAURI__.dialog.open({
+      multiple: false,
+      directory: false,
+      filters: [{ name: "Turnip Vulkan Driver (.adpkg.zip / .zip / .so)", extensions: ["zip", "so"] }],
+    });
+  }
+  return "D:\\Drivers\\turnip-v25.1.0-r2.adpkg.zip";
+}
+
+export async function inspectTurnipDriver(path) {
+  if (IS_LIVE_TAURI) {
+    return tauriInvoke("inspect_turnip_driver", { path });
+  }
+  const fileName = String(path).split(/[\\/]/).pop() || "turnip.adpkg.zip";
+  return {
+    sourcePath: path,
+    libraryName: "libvulkan_freedreno.so",
+    displayName: "Mesa Turnip",
+    driverVersion: "25.1.0-R2",
+    vendor: "Mesa",
+    minApi: 30,
+    byteCount: 6_501_171,
+    summaryText: `Mesa Turnip · 25.1.0-R2 · libvulkan_freedreno.so · 6.2 MB（示例：${fileName}）`,
+  };
+}
+
 export function listenBuildEvents(handler) {
   if (IS_LIVE_TAURI && window.__TAURI__?.event?.listen) {
     window.__TAURI__.event.listen("karto://build-event", (ev) => handler(ev.payload));

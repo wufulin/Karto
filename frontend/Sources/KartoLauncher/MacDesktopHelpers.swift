@@ -54,6 +54,16 @@ public enum MacDesktopHelpers {
         return panel.runModal() == .OK ? panel.url : nil
     }
 
+    public static func pickTurnipDriverFile() -> URL? {
+        let panel = NSOpenPanel()
+        panel.title = "选择骁龙 Turnip 自定义 Vulkan 驱动"
+        panel.message = "支持 AdrenoTools 驱动包（.adpkg.zip / .zip，含 meta.json）或 ARM64 64 位 .so 动态库"
+        panel.canChooseFiles = true
+        panel.canChooseDirectories = false
+        panel.allowsMultipleSelection = false
+        return panel.runModal() == .OK ? panel.url : nil
+    }
+
     public static func pickSaveBackupDestination(defaultFileName: String) -> URL? {
         let panel = NSSavePanel()
         panel.title = "备份 Mac 存档到…"

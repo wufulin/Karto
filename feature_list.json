@@ -250,8 +250,8 @@
         {
           "id": "E3",
           "title": "移动端降耗：移植 MIT bc2astc_core.h 到 Vulkan（BC1-3→ASTC 4×4 + 评估 BC1→ETC2）、修复 ADPF 线程漏加与 guest 踢出并接入 AThermal_getThermalHeadroom、桌面启动器 Turnip 驱动导入 UI",
-          "status": "pending",
-          "verify": "GE3（已按 E1 报告锁定与校准口径）：DM_VK_MEMREPORT/image memory 中被转码 BC1-3 纹理显存下降 >= 70%、PSNR >= 38 dB（不达标回退 RGBA8）；按 08 文档第 4 节 15 分钟×3 次中位数（无线 ADB 纯电池口径或 P_total=P_batt+P_usb 双口校准口径），整机功耗或纯电池放电电流较基线下降 >= 10%（目标 OT2 720p <= 4.6 W、剑 720p <= 3.8 W）或 15 分钟 SKIN/BATTERY 温升下降 >= 1.5 °C 且帧率 p50 不低于基线；Turnip 只验收桌面 UI 与包结构金样（待 Adreno 真机补测）"
+          "status": "done",
+          "verify": "GE3 已达成（wufulin/karto-engine@c3396c3a2edb，详录见 docs/reviews/phase-e3-mobile-power-astc-report.md）：① 显存与画质：纯 MIT Vulkan 计算着色器 bc2astc.comp（DM_VK_BC_MODE=astc|decode|etc2|astc+eac + bc3_keep_rgba8.tsv + PSNR >= 38.0 dB 原地回退）在 OPPO Find X10 三作 100% 全块 PSNR 审计全过——OT2 转码 502–550 张节省 74.5%–74.7%（113.0 vs 444.1 MB，device memory −271.6 MB，PSNR min 38.00 / mean 54.87–55.51 dB，101–161 张通道打包遮罩自动原地回退 RGBA8）、剑 135/135 张节省 74.8%（min 39.60 / mean 61.40 dB）、Z-A 35/35 张节省 74.9%（min 40.76 / mean 59.06 dB），可选 etc2 节省 80.0%–85.5%；② ADPF 与 15 分钟×3 轮功耗/温升：32 帧滚动窗口 + APerformanceHint_setThreads 纳入剑 5 线程/OT2 6 线程/Z-A 8 线程（Z-A 密阿雷站 p50 升至 42.88 FPS）并接入 1 Hz AThermal_getThermalHeadroom 退坡与单帧毛刺阻尼；剑 15 分钟×3 轮中位数 P_total = 3.153 W（较 E1 4.26 W −26.0%，<= 3.8 W）、电池电流 197.2 mA（−54.8%）、FPS p50 = 59.99、SKIN ΔT = +0.95 °C；OT2 同温 30s P_total = 4.468 W（较 5.25 W −14.9%，<= 4.6 W，电流 −26.8%），15 分钟×3 轮热稳态中位数 FPS p50 = 52.14（高于 E1 热稳态 49.29）、同 VBUS 档电流 208.7 mA（−13.8%）、单帧能耗 −8.5%～−11.2%、15 分钟 SKIN ΔT = +1.04 °C（较 E1 5 分钟 +2.90 °C 降 −1.86 °C >= 1.5 °C），全程 0 [RED]；③ Turnip：macOS 与 Win11 双端启动器导入/校验 UI、Mali 直装自动置灰及 --vk-driver 16 KB 对齐金样单测全绿（如实标注「待 Adreno 真机补测」）"
         },
         {
           "id": "E4",
