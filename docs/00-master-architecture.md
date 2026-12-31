@@ -166,8 +166,8 @@ flowchart TB
 按 [D-016](05-decision-log.md)，四端共用 [karto-engine](https://github.com/wufulin/karto-engine)。品牌、存档隔离和平台移植代码维护在引擎仓内，通用修复优先回馈 droidplay-core 和 nxnative。
 
 - [`.upstream-ref`](../.upstream-ref) 锁定引擎提交。`python3 -B tools/engine.py sync` 按 [补丁队列](../patches/series) 顺序叠加临时热修。提交和补丁内容共同决定引擎版本。
-- 当前两项 Android 热修分别处理 39 位地址空间与 Vulkan 着色器校验。SDK 0 和要求低地址的游戏先走引擎的地址预留逻辑，预留失败后 Android 才尝试缩小别名区。显式设置的 `DM_ALIAS_SIZE` 保持不变。
-- 升级时运行 `python3 -B tools/engine.py check`，同步后用 `python3 -B tools/generate_profiles_index.py` 更新双端兼容目录。此次引擎更改了 Vulkan 全局内存布局，需重新生成着色器缓存。回退时一并恢复原锁定提交、补丁队列和兼容目录，再重新同步并构建。
+- [引擎 PR #3](https://github.com/wufulin/karto-engine/pull/3) 已内置 Android 39 位地址空间回退和 Vulkan 着色器校验修复，主仓不再重复应用。SDK 0 和要求低地址的游戏仍优先使用专用预留逻辑，失败后才进入 [Android 回退路径](01-android-spec.md)。
+- 升级时运行 `python3 -B tools/engine.py check`，同步后用 `python3 -B tools/generate_profiles_index.py` 更新双端兼容目录。若升级涉及 Vulkan 全局内存布局变更，需重新生成着色器缓存。回退时一并恢复原锁定提交、补丁队列和兼容目录，再重新同步并构建。
 
 ---
 

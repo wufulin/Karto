@@ -1,7 +1,7 @@
 # Phase E4（GE4）验收报告：Switch 2 Profile 39 位地址分配器、mesh/meshemu SPIR-V 全量校验与双端兼容徽章
 
 - **日期**：2026-12-30
-- **引擎基线**：[`wufulin/karto-engine@c3396c3a2edb`](https://github.com/wufulin/karto-engine/commit/c3396c3a2edba1b6f897005c645371fb80761b72) + 2 项 E4 MIT 热修补丁（[patches/series](../../patches/series)，series key `f309e1e4d0d6`）
+- **引擎基线**：[`wufulin/karto-engine@c3396c3a2edb`](https://github.com/wufulin/karto-engine/commit/c3396c3a2edba1b6f897005c645371fb80761b72) + 2 项 E4 MIT 热修补丁（当时的 series key `f309e1e4d0d6`）
 - **参考规范**：[docs/08-karto-engine-spec.md](../08-karto-engine-spec.md)（第 3 节 E4、第 5 节兼容性标注规则）、[docs/05-decision-log.md](../05-decision-log.md)（D-012 / D-015 / D-016）
 - **结论**：**闸门 GE4 达成**。全部 39 份 Switch 2 Profile 与 Android 39 位 VA / Monolith 60 GB 动态分配器通过边界审计与 C 单元测试；`gfx_vk_mesh`、`gfx_vk_meshemu`、全部内置着色器与运行期 SPIR-V 重写器实现 **206/206（100%）** 离线 `spirv-val` 通过（修复 4 项真实 `spirv-val` 缺陷）；macOS 与 Windows 11 双端启动器已零漂移接入 [design/profiles_index.json](../../design/profiles_index.json) 并严格按四档分层展示兼容徽章；五大验证门禁全绿。
 
@@ -30,7 +30,7 @@
 ### 1.2 定位并修复 Android 39 位 VA 碎片化缺陷（补丁 0001）
 
 - **问题根因**：在 `dm/host/dm.h` 与 `dm/host/hle_svc.c` 中，原先仅 `TARGET_OS_IPHONE` 具备虚拟地址空间探测与回退逻辑；在 `DM_ANDROID` 环境下，Switch 2（`dm_sdk_ounce() == 1`）无条件向内核一次性请求 `128 GiB` alias（总连续块 `139.28 GiB`）。在 39 位内核（`512 GiB` 用户态 VA 与 ART、Scudo、ASLR、Vulkan 驱动及 NSO 模块共享）碎片化场景下，单次 `mmap(PROT_NONE)` 失败会直接触发 `die()` 中止启动，或挤压 Vulkan 驱动剩余 VA。
-- **修复方案**（[patches/android/0001-mem-android-39bit-va-stepdown-for-switch2-and-monolith.patch](../../patches/android/0001-mem-android-39bit-va-stepdown-for-switch2-and-monolith.patch)）：
+- **修复方案**（[引擎内置实现](https://github.com/wufulin/karto-engine/blob/1dfb6d2db767416ff3697eff6e396289aa80a049/dm/host/hle_svc.c)）
   - 在 `dm/host/hle_svc.c` 新增 `android_alias_stepdown_allowed()` 与 `reserve_guest_as_android()`：当未显式指定 `DM_ALIAS_SIZE` 且默认 alias 大于 Profile 底线 `DM_GAME_MEM_ALIAS` 时，按严格递减档位 **`128 GiB → 64 GiB → 34 GiB → 16 GiB → DM_GAME_MEM_ALIAS`** 探测连续 VA；高于底线的档位额外验证并裁切 **`16 GiB`** 连续 VA 余量（`ANDROID_VA_HEADROOM`）以保护 Vulkan / ART 空间，回退到底线档位时直接申请以最大化兼容。
   - 若用户显式设置 `DM_ALIAS_SIZE`，严格尊重用户配置，不静默降档。
 - **Monolith 60 GB 动态分配器（`OBS_MONOLITH_REGION` / `monolith_region()`）各档位容器实测计算**：
@@ -63,7 +63,7 @@
 
 ### 2.2 本轮校验定位并修复的 4 项真实 `spirv-val` 缺陷（补丁 0002）
 
-见 [patches/android/0002-vk-fix-spirv-1-4-mesh-meshemu-tgspill-wg32-validation.patch](../../patches/android/0002-vk-fix-spirv-1-4-mesh-meshemu-tgspill-wg32-validation.patch)：
+四处修复均已合入[引擎 PR #3](https://github.com/wufulin/karto-engine/pull/3/files)。
 
 1. **`dm/android/tools/spv_mesh.py`**：当被包装的 Task / Mesh 计算内核自身已声明 `BuiltIn LocalInvocationIndex` 或 `BuiltIn WorkgroupId` 输入变量时，原代码无条件追加第二个同类 `BuiltIn` 输入变量，触发 `spirv-val` 报错 `[VUID-StandaloneSpirv-OpEntryPoint-09658] OpEntryPoint contains duplicate input variables`。修复为复用已有内置变量（与 `spv_meshemu.py` 的 `_builtin()` 行为一致）。
 2. **`dm/android/tools/spv_meshemu.py`**：`_buffer()` 在输入模块为 SPIR-V 1.4 时仍生成已废弃的 `OpDecorate BufferBlock` + `StorageClass Uniform`，触发 `spirv-val --target-env vulkan1.3` 报错 `operand BufferBlock(3) requires SPIR-V version 1.3 or earlier`。修复为在 `m.hdr[1] >= VERSION_1_4` 时改用 `Block` + `StorageBuffer`。
@@ -116,5 +116,5 @@
 
 ## 5. 遗留项与后续推进
 
-1. **热修补丁上收**：当前 2 项 E4 引擎修复已按 [patches/README.md](../../patches/README.md) 规范以临时热修形式暂存于 `patches/android/`；后续推送至 `wufulin/karto-engine` 主干后，仅需前移 `.upstream-ref` 并清空 `patches/series`，同时向 `droidplay-core` / `nxnative` 提交上游 PR。
+1. **热修补丁上收（2027-01-01）**：主仓改锁 [`1dfb6d2db767`](https://github.com/wufulin/karto-engine/commit/1dfb6d2db767416ff3697eff6e396289aa80a049)，清空 [临时队列](../../patches/series)。与 `f4bda331` 加两项补丁的同步结果相比，五个运行时文件逐字节一致。内存测试将精确值和下限分开断言，引擎另增四个着色器回归用例。此次离线复验覆盖 820 份 Profile 的三目标生成、94 份 Switch 2 VA 检查及 206 项 SPIR-V 校验。报告上文保留最初 GE4 验收时的样本数和结论。
 2. **实机回归收口**：待 Windows 11 x64（RTX 4060）测试机恢复上线后补测 E0a / E0b / E2 回归；待获得自有 Adreno 设备与 Switch 2 游戏后，再按同样实测留档标准追加 `design/verified_games.json`。

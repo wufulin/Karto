@@ -62,7 +62,7 @@
 
 ## 3. 持续跟进项与硬件验证边界
 
-1. **热修补丁上收与上游回馈**：当前 [patches/series](../patches/series) 暂存 2 项 Phase E4 Android 热修补丁（39 位 VA 阶梯回退与 SPIR-V 1.4 校验修复），后续并入 `wufulin/karto-engine` 主干并向 `droidplay-core` / `nxnative` 提交上游 PR 后清空队列。
+1. **通用修复回馈**：Phase E4 的 Android 39 位 VA 阶梯回退与 SPIR-V 1.4 校验修复已随 [引擎 PR #3](https://github.com/wufulin/karto-engine/pull/3) 合入，主仓已清空 [临时队列](../patches/series)。向 `droidplay-core` / `nxnative` 回馈仍待另行安排。
 2. **Windows 11 x64（RTX 4060）实机复测**：当前版《剑》已通过离屏进局及隔离读写。仍须补齐 E0a 跨端往返、E0b 各批稳定性和 E2 历史对照，保留原有 `design/verified_games.json` 验证范围；iOS 共享壳同步待后续在 `karto-engine` 上复测。
 3. **Adreno（骁龙）Turnip 真机验证**：因缺少 Adreno 测试机，双端启动器 Turnip 导入与 16 KB 对齐打包目前仅通过金样单测，真机运行保持「待 Adreno 真机补测」标注。
 4. **Switch 2 真机验证**：[design/profiles_index.json](../design/profiles_index.json) 当前收录的 94 份 Switch 2 Profile（E4 验收基线 39 份，已随 `.upstream-ref` 同步扩充）仅完成离线三目标生成、39 位 VA 边界与 `spirv-val` 校验，未作任何 Switch 2 实机可玩宣称。

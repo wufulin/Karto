@@ -255,6 +255,17 @@ class TestPatchedEngine(unittest.TestCase):
 
 
 class TestEngineStampParity(unittest.TestCase):
+    def test_synced_engine_only_applies_queued_patches(self) -> None:
+        if not ENG.read_stamp(ENGINE):
+            self.skipTest("engine/ has not been synced by tools/engine.py")
+        self.assertEqual(ENG.why_stale(ROOT), "")
+        series = ENG.read_series(ROOT)
+        manifest = (ENGINE / ENG.FORK_PATCHES).read_text(encoding="utf-8").splitlines()
+        self.assertEqual([row.split("\t", 1)[0] for row in manifest if not row.startswith("#")], series)
+        if not series:
+            changed = ENG.git("diff", "--name-only", ENG.pin(ROOT), "HEAD", cwd=ENGINE)
+            self.assertEqual(changed.stdout.splitlines(), [ENG.FORK_PATCHES])
+
     def test_stamp_key_format(self) -> None:
         key = ENG.stamp_key(ROOT)
         self.assertEqual(len(key), 64)

@@ -44,7 +44,7 @@ flowchart LR
 
 1. **TLS（`DM_TARGET=android`）**：Darwin TSD ABI 在 Linux/Android 上不可用，必须经 `DM_TARGET=android` 从 `tpidr_el0` 解析 `bionic_tls`，探测失败应直接报错而非静默回退。
 2. **信号链与无栈红区**：必须通过 libc `sigaction` 保留 ART `libsigchain`，非客户机地址转发给旧处理函数；提供足够大的 `sigaltstack`；Linux arm64 无栈红区，不得在 `sp` 以下暂存寄存器。
-3. **39 位虚拟地址空间**：客户机地址须位于 `2^39`（`512 GiB`）以下并在 `.so` 加载早期完成预留；Switch 2 与 Monolith 60 GB 动态分配器走 `128 → 64 → 34 → 16 GiB → profile` 阶梯回退并保留 `16 GiB` 连续 VA 余量（见 [E4 报告](reviews/phase-e4-switch2-compat-report.md)）。
+3. **39 位虚拟地址空间**：对要求低地址的游戏，优先在 `2^39`（`512 GiB`）以下预留。若专用预留未成功，Android 在未指定 `DM_ALIAS_SIZE` 且目标大于非零 Profile 下限时，从目标值（Switch 2 通常为 `128 GiB`）尝试降到 `64 / 34 / 16 GiB` 和 Profile 下限，跳过范围外的档位。高于下限时额外探测并释放 `16 GiB` 连续空间，到达下限时直接申请。回退不保证地址低于 `2^39`（见 [E4 报告](reviews/phase-e4-switch2-compat-report.md)）。
 4. **可执行内存权限（W^X）**：`targetSdk ≥ 29` 禁止对应用数据目录文件做可执行映射；改写模块拷入匿名内存后封为 `R|X`，外置 Vulkan 驱动先拷入内部存储再加载。
 5. **BC 压缩纹理与 ASTC 转码**：按格式逐一探测硬件能力，不按厂商硬门控；无硬件 BC 时默认由纯 MIT Vulkan 计算着色器 `bc2astc.comp` 将 BC1–3 实时转码为 ASTC 4×4，并经 `PSNR ≥ 38.0 dB` 闸门与 `bc3_keep_rgba8.tsv` 保护画质（严禁引入 Apache-2.0 `astc-encoder`）。
 6. **16 KB 页对齐**：宿主 `.so` 链接带 `-Wl,-z,max-page-size=16384`；APK 内**所有 `.so`（含 `assets/game/vk_driver/*.so`）**必须为 `ZIP_STORED` 且数据偏移 16 KiB 对齐。
