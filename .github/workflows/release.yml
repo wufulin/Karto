@@ -373,23 +373,14 @@ jobs:
           path: downloaded/windows
 
       - name: Collect & verify exact release installers and metadata
+        env:
+          IS_PRERELEASE: ${{ needs.plan-release.outputs.prerelease }}
         run: |
           set -euo pipefail
           mkdir -p release-assets release-meta
           find downloaded -type f \( -name '*.dmg' -o -name '*.exe' -o -name '*.msi' \) -exec cp {} release-assets/ \;
           find downloaded -type f -name '*.json' -exec cp {} release-meta/ \;
-          python3 -B - <<'PY'
-          import json
-          from pathlib import Path
-
-          mac = json.loads(Path("release-meta/macos.json").read_text(encoding="utf-8"))
-          win = json.loads(Path("release-meta/windows.json").read_text(encoding="utf-8"))
-          expected = {mac["artifact"], win["nsis"], win["msi"]}
-          actual = {p.name for p in Path("release-assets").iterdir() if p.is_file()}
-          if actual != expected:
-              raise SystemExit(f"Release asset mismatch: expected {sorted(expected)}, got {sorted(actual)}")
-          print("Verified exact release installers:", sorted(actual))
-          PY
+          python3 -B tools/stage_release_installers.py
           ls -lh release-assets
 
       - name: Generate SPDX 2.3 JSON SBOM & SHA256SUMS.txt

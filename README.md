@@ -1,108 +1,148 @@
-<div align="center">
-
-# Karto
-
-**纯开源、非商业的四端原生打包与存档工作台**
-
-把你从自有主机合法提取的 Switch 1 / Switch 2 程序，在本地构建为 **macOS、iOS、Android 与 Windows 11 x64** 原生可运行包。
-
-<p>
-  <strong>简体中文</strong> · <a href="https://wufulin.github.io/Karto/?lang=zh">官网</a> · <a href="README.en.md">English</a> · <a href="#二下载与开始使用">下载使用</a> · <a href="CONTRIBUTING.md">开发与贡献</a> · <a href="CHANGELOG.md">变更记录</a> · <a href="SECURITY.md">安全与版权</a>
-</p>
-
-<p>
-  <a href="https://github.com/wufulin/Karto/actions/workflows/ci.yml"><img src="https://github.com/wufulin/Karto/actions/workflows/ci.yml/badge.svg" alt="CI" /></a>
-  <a href="https://github.com/wufulin/Karto/releases"><img src="https://img.shields.io/github/v/release/wufulin/Karto?style=flat-square&color=3ddc84&label=Release" alt="Latest Release" /></a>
-  <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-f3efe6?style=flat-square" alt="MIT License" /></a>
-  <img src="https://img.shields.io/badge/Targets-macOS_·_iOS_·_Android_·_Windows_11_x64-60a5fa?style=flat-square" alt="Targets" />
-</p>
-
-</div>
-
-> [!IMPORTANT]
-> **自备资产（BYOG）与非商业声明**
-> - **纯开源非商业**：Karto 为个人开源技术作品，采用纯 MIT 许可，无付费版、无功能付费墙、无付费抢先体验（见 [决策 D-014](docs/05-decision-log.md)）。
-> - **不提供任何游戏或密钥**：本仓库与发布包不包含、不托管、不链接、也不协助获取任何商业游戏文件、主机固件、密钥（`prod.keys`）或导出工具。请仅使用从你自己的合法硬件上提取的文件。
-> - **产物仅限自用**：本地生成的 `.app` / `.apk` / `.exe` 包含你的原始程序数据，**只能个人自用，严禁分享或二次分发**。
-> - **商标独立**：本项目与 **Nintendo** 及任何主机厂商无任何关联。所有商标均归各自权利人所有。
-
----
-
-## 一、这是什么 & 适合谁
-
-Karto 面向**希望在多台自有设备上本地构建并管理自有软件与存档**的开发者和玩家，提供统一、零遥测、完全离线运行的桌面启动器：
-
-- **四端目标，一套资产库**：在一个本地库里按需构建 **macOS `.app`**、**免 JDK Android 独立 APK**（16 KB 对齐、APK v2 签名、支持 `adb` 安装）、**iOS 26+ 共享壳** 与 **Windows 11 x64 `.exe`**。
-- **双原生桌面启动器，一套设计规范**：macOS（SwiftPM 原生应用）与 Windows 11 x64（Tauri 2 + Rust 核心层，免 Mac/JDK 亦可出 Android 包）共享 [design/tokens.json](design/tokens.json)，支持键盘与手柄导航。
-- **独立数据与密钥隔离**：使用独立的 `app.karto.*` 命名空间与本地数据目录，首次出 Android 包强制引导备份私有签名密钥（[D-004](docs/05-decision-log.md)），提供存档锁保护的清理面板（`FreeSpaceView`）。
-- **跨端存档互通**：支持 macOS ↔ Android ↔ Windows 11 便携 ZIP 双向迁移、覆盖前预览与 `pre-restore` 自动回滚快照。
-
----
-
-## 二、下载与开始使用
-
-### 1. 下载预构建启动器（推荐）
-
-前往 **[GitHub Releases](https://github.com/wufulin/Karto/releases)** 下载对应平台的启动器安装包：
-
-- **macOS（Apple Silicon，macOS 14+）**：`Karto-<version>-macos-arm64*.dmg`（打开后拖入「应用程序」）
-- **Windows 11 x64**：`Karto-<version>-windows-x64-setup.exe`（NSIS 安装包）或 `Karto-<version>-windows-x64.msi`（需系统自带 WebView2 运行时，不支持 Windows on Arm）
-
-每个正式发布包均只包含**启动器本体**、开源许可证声明（`LICENSE`、`NOTICE`、`THIRD_PARTY_LICENSES.md`），并附带 `SHA256SUMS.txt` 校验文件与 SPDX 2.3 JSON SBOM。下载后可校验完整性：
-
-```bash
-shasum -a 256 -c SHA256SUMS.txt
-```
-
-### 2. 从源码构建与参与开发
-
-需要自行同步锁版本引擎、从源码编译启动器、运行单元测试或提交 PR，请阅读 **[CONTRIBUTING.md](CONTRIBUTING.md)**。
-
----
-
-## 三、架构概览
+<h1 align="center"><img src="windows/src-tauri/icons/128x128.png" width="46" align="absmiddle" alt=""> Karto</h1>
 
 <p align="center">
-  <img src="docs/images/architecture-zh.jpg" alt="Karto 四端总体架构" width="100%" />
+  <strong>简体中文</strong> · <a href="README.zh-TW.md">繁體中文</a> · <a href="README.en.md">English</a> · <a href="README.ja.md">日本語</a> · <a href="README.es.md">Español</a> · <a href="README.fr.md">Français</a>
 </p>
 
-完整架构、数据隔离与许可证边界详见 [docs/00-master-architecture.md](docs/00-master-architecture.md)。
+<p align="center">
+  <strong>换个屏幕，接着玩。</strong><br>
+  把自己的 Switch 1 或 Switch 2 游戏打包成应用，在电脑和手机之间迁移存档。
+</p>
+
+<p align="center">
+  <a href="https://github.com/wufulin/Karto/releases/latest/download/Karto-macos-arm64.dmg" title="下载最新版 Karto · macOS (.dmg)"><img src="docs/images/download-macos.svg" width="137" alt="下载最新版 Karto · macOS (.dmg)"></a>&nbsp;&nbsp;<a href="https://github.com/wufulin/Karto/releases/latest/download/Karto-windows-x64-setup.exe" title="下载最新版 Karto · Windows (.exe)"><img src="docs/images/download-windows.svg" width="148" alt="下载最新版 Karto · Windows (.exe)"></a><br>
+  <sub><a href="#安装与准备">使用指南</a> &nbsp;·&nbsp; <a href="https://github.com/wufulin/Karto/releases">全部版本</a></sub>
+</p>
+
+<p align="center">
+  <sub>请使用从自己主机合法提取的游戏。游戏包仅限自用，禁止分享。<br>
+  Karto 与 Nintendo 及其他主机厂商无关联。</sub>
+</p>
+
+<p align="center">
+  <a href="docs/screenshots/welcome-zh.jpg"><img src="docs/screenshots/welcome-zh.jpg" width="960" alt="Karto 首次启动，可选择游戏文件或文件夹"></a>
+</p>
+
+## 安装与准备
+
+| 电脑要求 | 安装方式 | 可打包到 |
+| --- | --- | --- |
+| macOS 14+<br>Apple Silicon | 打开 `.dmg`，将 Karto 拖入「应用程序」 | Mac、Android、iPhone、iPad |
+| Windows 11 x64<br>[WebView2](https://developer.microsoft.com/en-us/microsoft-edge/webview2/) | 运行 `.exe`，或从[发行页](https://github.com/wufulin/Karto/releases/latest)下载 `.msi` | Windows、Android |
+
+整理游戏库只需启动器。**打包游戏**还需 [Git](https://git-scm.com/downloads/)、[Python 3.12+](https://www.python.org/downloads/)、[同版本源码](https://github.com/wufulin/Karto/releases/latest) 和单独下载的引擎。当前通用引擎生成的 Mac 游戏需 **macOS 26.6+** 才能运行。
+
+<details>
+<summary><strong>在 Mac 上准备引擎和工具</strong></summary>
+
+下载并解压 **Source code (zip)**，保留源码目录。退出 Karto，在包含 `tools` 和 `patches` 的目录打开终端。同步引擎需要联网。
+
+逐行执行。第一行下载引擎，看到 `engine: ready` 或 `up to date` 后再启动 Karto。
+
+```bash
+python3 -B tools/engine.py sync
+open --env "KARTO_REPO_ROOT=$PWD" /Applications/Karto.app
+```
+
+- **Mac、iPhone 和 iPad** 需要完整版 [Xcode](https://developer.apple.com/download/all/) 和 Metal Toolchain。建议在 macOS 26.6+ 上安装 Xcode 27.2，并打开一次完成初始化。部分游戏会严格校验这版 Metal 编译器。
+- **只打包到 Android** 时可跳过完整版 Xcode。按预检提示安装 Android SDK 中的 NDK、CMake 3.22+ 和 Platform-Tools。
+- 预检会检查 Python 依赖、.NET 10 SDK 等组件。缺少时可按提示安装。
+
+以后打包时，在这个目录执行第二行启动 Karto。若提示找不到仓库，请确认当前目录里有 `tools/engine.py`。
+
+</details>
+
+<details>
+<summary><strong>在 Windows 上准备引擎和工具</strong></summary>
+
+下载并解压 **Source code (zip)**，保留源码目录。退出 Karto，在包含 `tools` 和 `patches` 的目录打开 PowerShell。同步引擎需要联网。
+
+在 PowerShell 中运行 `python -B tools/engine.py sync`。看到 `engine: ready` 或 `up to date` 后，再按目标平台准备工具。
+
+- **Android** 需要 [Git for Windows](https://git-scm.com/downloads/win) 附带的 OpenSSL、[.NET 10 SDK](https://dotnet.microsoft.com/download/dotnet/10.0) 和 [Android SDK](https://developer.android.com/studio/projects/install-ndk) 中的 NDK、CMake 3.22+、Ninja 与 Platform-Tools。
+- **Windows** 需要支持 Vulkan 1.3 的显卡和驱动、`vulkaninfo`、llvm-mingw（UCRT x64）、dynarmic、CMake、Ninja 和 `glslc`。通用引擎首次处理原始游戏文件时还会调用 Android 构建工具，无需连接手机。
+
+运行以下命令检查 Python 依赖和构建工具。只打包 Android 时运行第一行即可。Windows 版会列出缺项，需要自行安装。
+
+```powershell
+python -B engine/scripts/build_android_from_nsp.py --check
+python -B engine/scripts/build_windows_x64_from_nsp.py --check
+```
+
+每次打包前，在这个目录运行以下两行启动 Karto。将示例路径换成 Karto 快捷方式「属性 → 目标」中的实际路径。
+
+```powershell
+$env:KARTO_REPO_ROOT = (Get-Location).Path
+& "$env:LOCALAPPDATA\Karto\karto-win.exe"
+```
+
+</details>
+
+## 打包第一款游戏
+
+1. 拖入 NSP、XCI、NSZ、XCZ、NUP 文件或已解包目录。Mac 上核对后点「保存」。保留原文件。
+2. Switch 1 游戏按提示导入 `prod.keys`。Switch 2 的 NUP 和已解包目录可跳过。
+3. 选中游戏，点「出包…」。在电脑上玩时，只勾选「这台 Mac」或「这台 Windows 11 x64」。
+4. 点「开始出包」，按预检提示补齐组件。Windows 上再点「继续出包」。完成后点「开始游戏」。
+
+<p align="center">
+  <a href="docs/screenshots/review-zh.jpg"><img src="docs/screenshots/review-zh.jpg" width="32%" alt="核对名称和封面后点「保存」"></a>
+  <a href="docs/screenshots/home-zh.jpg"><img src="docs/screenshots/home-zh.jpg" width="32%" alt="在示例游戏库中选择游戏并点击「出包…」"></a>
+  <a href="docs/screenshots/export-zh.jpg"><img src="docs/screenshots/export-zh.jpg" width="32%" alt="只选「这台 Mac」后开始出包"></a><br>
+  <sub>macOS 示例游戏库 · 内置插画与示例数据，点击图片放大</sub>
+</p>
+
+「已实测可玩」表示该平台有真机记录。「Profile 已收录」只表示有配置。
+
+## 手机安装与存档迁移
+
+<details>
+<summary><strong>安装到 Android 10+</strong> · Mac 或 Windows</summary>
+
+已有电脑版时，从「… → 出包…」选择目标设备。
+
+手机需支持 ARM64、Vulkan 1.1 和 OpenGL ES 3.0。
+
+1. 勾选「Android 独立 APK」。用 USB 连接手机，开启 USB 调试并在手机上授权这台电脑，选择「安装到手机」。
+2. 点「开始出包」。首次打包必须生成或导入签名密钥并确认备份。以后更新同一款游戏要沿用这把密钥。
+3. 按手机提示确认安装。暂时不连接手机时，可选「只导出文件」。如果同时生成了 `.romfs`，请和 APK 一起保留。
+
+卸载前，请先在游戏暂停菜单导出存档并备份到电脑。
+
+</details>
+
+<details>
+<summary><strong>安装到 iPhone 或 iPad</strong> · iOS 或 iPadOS 26+，需要 Mac</summary>
+
+已有电脑版时，从「… → 出包…」选择目标设备。
+
+设备需运行 iOS 或 iPadOS 26 及以上版本。Mac 需要包含 iOS 26 或更高版本 SDK 的 Xcode、XcodeGen 和 Apple Development 签名证书。
+
+1. 在 Xcode 的 Settings → Accounts 登录 Apple 账户并配置签名。连接设备，信任这台 Mac，开启「设置 → 隐私与安全性 → 开发者模式」。
+2. 在 Karto 勾选「iPhone / iPad」，点「安装到 iPhone/iPad」，选择设备和「签名团队」，再点「开始出包」。
+3. 安装好后，在设备上打开 Karto 选择游戏。多款游戏共用一个应用。
+
+</details>
+
+<details>
+<summary><strong>把存档从 Mac 迁到 Windows</strong> · 使用 .zip 备份</summary>
+
+从 Mac 换到 Windows 电脑时，先保存进度并退出游戏。
+
+1. 在 Mac 选中游戏，打开「… → 存档中心 → 备份到…」，把生成的 `.zip` 复制到 Windows 电脑。
+2. 在 Windows 选中同一款游戏，打开「… → 存档中心 → 导入外部 .zip」，核对预览中的游戏和文件，再确认恢复。
+
+<p align="center">
+  <a href="docs/screenshots/saves-zh.jpg"><img src="docs/screenshots/saves-zh.jpg" width="540" alt="在「这台 Mac 存档」下点「备份到…」"></a>
+</p>
+
+覆盖前，Karto 会自动备份已有存档。需要回退时，在「存档中心」的历史快照里选择恢复前的备份。
+
+</details>
 
 ---
 
-## 四、技术文档与治理文件
-
-| 文件 | 说明 |
-|---|---|
-| [CONTRIBUTING.md](CONTRIBUTING.md) | 开发环境、引擎同步、源码构建、五项验证门禁与发布流程 |
-| [CHANGELOG.md](CHANGELOG.md) | 版本演进记录 |
-| [SECURITY.md](SECURITY.md) | 安全漏洞私密披露与知识产权 / DMCA 联系渠道 |
-| [docs/00-master-architecture.md](docs/00-master-architecture.md) | 四端架构、两大引擎家族、数据隔离与许可证边界 |
-| [docs/01-android-spec.md](docs/01-android-spec.md) | Android 独立 APK 方案与技术规范 |
-| [docs/02-ui-ux-design-spec.md](docs/02-ui-ux-design-spec.md) | 暗色主机风界面与设计 Token 规范 |
-| [docs/03-implementation-plan.md](docs/03-implementation-plan.md) | 路线图、未关闭里程碑与实测进展 |
-| [docs/04-windows-spec.md](docs/04-windows-spec.md) · [06](docs/06-windows-w1-design.md) · [07](docs/07-windows-w2-x64-host-design.md) | Windows 11 x64 启动器（Tauri 2）与 `droidplay-x64` 宿主设计 |
-| [docs/05-decision-log.md](docs/05-decision-log.md) | 架构与治理决策记录 |
-| [docs/08-karto-engine-spec.md](docs/08-karto-engine-spec.md) | 自研引擎 `karto-engine` 架构与分阶段演进规范（D-016） |
-| [docs/09-client-online-update-spec.md](docs/09-client-online-update-spec.md) | 桌面客户端在线更新规范（D-019，已定设计 · 待实施） |
-| [docs/reviews/README.md](docs/reviews/README.md) | 平台实机兼容性证据与引擎性能基准报告索引 |
-| [THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md) · [NOTICE](NOTICE) | 上游依赖、许可证边界与版权归属清单 |
-
----
-
-## 五、致谢
-
-Karto 站在以下优秀开源项目的基础上构建：
-
-- [seedds/nxnative](https://github.com/seedds/nxnative)（MIT）：ARM64 静态改写与 Horizon HLE 开创者
-- [enjoyerofslop/droidplay-core](https://github.com/enjoyerofslop/droidplay-core)（MIT）：Android / Vulkan 移植与 `karto-engine` 四端底座的直接上游
-- [LNPANDY/NX2Apple](https://github.com/LNPANDY/NX2Apple)（MIT）：补丁队列机制、共享壳与构建种子思路
-- [lioncash/dynarmic](https://github.com/lioncash/dynarmic)（0BSD）：Windows x64 `droidplay-x64` 宿主的 AArch64 → x86-64 JIT 引擎
-- [Tauri](https://github.com/tauri-apps/tauri)（MIT / Apache-2.0）：Windows 11 x64 轻量级原生桌面壳
-- [bylaws/libadrenotools](https://github.com/bylaws/libadrenotools)（BSD-2-Clause）与 Mesa Turnip 社区
-
-完整清单见 [NOTICE](NOTICE) 和 [THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md)。
-
-## 六、许可证
-
-[MIT License](LICENSE)（仓库全部自研源码均为纯 MIT，见 [决策 D-012](docs/05-decision-log.md) 与 [D-014](docs/05-decision-log.md)）。
+<p align="center">
+  <sub>Karto 是非商业开源项目，不提供游戏、固件或密钥。<br>
+  <a href="https://github.com/wufulin/Karto/issues/new/choose">反馈问题</a> · <a href="SECURITY.md">私下报告安全问题</a> · <a href="CONTRIBUTING.md">参与开发</a> · <a href="LICENSE">MIT</a> · <a href="NOTICE">致谢</a> · <a href="THIRD_PARTY_LICENSES.md">第三方许可</a></sub>
+</p>
