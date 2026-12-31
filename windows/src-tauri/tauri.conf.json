@@ -29,6 +29,9 @@
   "bundle": {
     "active": true,
     "targets": ["nsis", "msi"],
+    "windows": {
+      "nsis": { "installMode": "currentUser", "template": "installer/karto.nsi" }
+    },
     "licenseFile": "../../LICENSE",
     "resources": {
       "../../LICENSE": "LICENSE",

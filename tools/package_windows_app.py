@@ -21,7 +21,7 @@ if str(TOOLS_DIR) not in sys.path:
     sys.path.insert(0, str(TOOLS_DIR))
 
 import generate_release_sbom as release_sbom  # noqa: E402
-from release_version import normalize_tag  # noqa: E402
+from release_version import bundle_build, normalize_tag  # noqa: E402
 
 WINDOWS_DIR = ROOT / "windows"
 DEFAULT_APP_EXE = WINDOWS_DIR / "target" / "release" / "karto-win.exe"
@@ -77,8 +77,8 @@ def build_tauri_override_config(
     if sign_script is not None and sign_command:
         raise WindowsPackagingError("Specify at most one of --sign-script or --sign-command.")
 
-    _, numeric_semver = normalize_version(version)
-    override: dict = {"version": numeric_semver}
+    display, _ = normalize_version(version)
+    override: dict = {"version": display}
 
     if sign_script is not None:
         override["bundle"] = {
@@ -122,7 +122,7 @@ def write_windows_metadata(
     meta = {
         "platform": "windows-x64",
         "nsis": nsis_name,
-        "msi": msi_name,
+        **({"msi": msi_name} if msi_name else {}),
         "signed": bool(signed),
         "signing_provider": provider,
     }
@@ -249,19 +249,20 @@ def collect_bundle_installers(
     meta_out: Path | None = None,
     verify: bool = False,
     verify_app: Path | None = None,
-) -> tuple[Path, Path]:
+) -> tuple[Path, Path | None]:
     nsis_src = find_unique_file(bundle_dir / "nsis", "*.exe", label="NSIS setup .exe")
-    msi_src = find_unique_file(bundle_dir / "msi", "*.msi", label="WiX .msi")
+    msi_src = None if "-" in normalize_version(version)[0] else find_unique_file(bundle_dir / "msi", "*.msi", label="WiX .msi")
     nsis_name, msi_name = installer_filenames(version)
 
     out_dir.mkdir(parents=True, exist_ok=True)
     nsis_out = out_dir / nsis_name
     msi_out = out_dir / msi_name
     shutil.copy2(nsis_src, nsis_out)
-    shutil.copy2(msi_src, msi_out)
+    if msi_src:
+        shutil.copy2(msi_src, msi_out)
 
     if verify:
-        targets = [nsis_out, msi_out]
+        targets = [nsis_out, msi_out] if msi_src else [nsis_out]
         if verify_app is not None:
             targets.insert(0, verify_app)
         verify_authenticode(targets)
@@ -270,14 +271,15 @@ def collect_bundle_installers(
         write_windows_metadata(
             meta_out,
             nsis_name=nsis_name,
-            msi_name=msi_name,
+            msi_name=msi_name if msi_src else "",
             signed=signed,
             provider=provider,
         )
 
     say(f"Collected NSIS: {nsis_out}")
-    say(f"Collected MSI:  {msi_out}")
-    return nsis_out, msi_out
+    if msi_src:
+        say(f"Collected MSI:  {msi_out}")
+    return nsis_out, msi_out if msi_src else None
 
 
 def clean_bundle_outputs(bundle_dir: Path) -> None:
@@ -320,12 +322,14 @@ def prepare_subprocess_command(
 
 def resolve_tauri_cli_command() -> list[str]:
     if shutil.which("cargo-tauri"):
-        return ["cargo", "tauri"]
+        reported = subprocess.check_output(["cargo", "tauri", "--version"], text=True, timeout=15)
+        if reported.strip().split()[-1] == "2.13.1":
+            return ["cargo", "tauri"]
     npx = shutil.which("npx.cmd") or shutil.which("npx")
     if npx:
-        return [npx, "--yes", "@tauri-apps/cli@2"]
+        return [npx, "--yes", "@tauri-apps/cli@2.13.1"]
     raise WindowsPackagingError(
-        "Neither `cargo-tauri` nor `npx` was found. Install Node.js or run `cargo install tauri-cli --version '^2'`."
+        "Install tauri-cli 2.13.1 or Node.js with npx for the pinned Tauri CLI."
     )
 
 
@@ -417,6 +421,11 @@ def cmd_build(args: argparse.Namespace) -> int:
         audit_windows_bundle_sources(repo_root, dist_dir / "audit")
 
     env = os.environ.copy()
+    if args.build_number is not None:
+        bundle_build(args.build_number)
+        env["KARTO_BUILD_NUMBER"] = str(args.build_number)
+    else:
+        env.pop("KARTO_BUILD_NUMBER", None)
     sign_script: Path | None = None
     custom_sign_command: str | None = None
     signed = bool(args.pfx or args.thumbprint or args.sign_command)
@@ -480,7 +489,7 @@ def cmd_build(args: argparse.Namespace) -> int:
     tauri_cmd = resolve_tauri_cli_command() + [
         "build",
         "--bundles",
-        "nsis,msi",
+        "nsis" if "-" in display_version else "nsis,msi",
         "--config",
         str(override_path),
     ]
@@ -500,6 +509,10 @@ def cmd_build(args: argparse.Namespace) -> int:
         verify=should_verify,
         verify_app=repo_root / "windows" / "target" / "release" / "karto-win.exe" if should_verify else None,
     )
+    if args.build_number is not None:
+        meta = json.loads(meta_out.read_text())
+        meta.update(buildNumber=args.build_number, version=display_version)
+        meta_out.write_text(json.dumps(meta, indent=2) + "\n", encoding="utf-8")
     say("Windows 11 x64 release packaging complete.")
     return 0
 
@@ -537,6 +550,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_ver.set_defaults(func=cmd_verify)
 
     p_bld = sub.add_parser("build", help="Local Windows 11 x64 release build with full-chain Tauri signCommand")
+    p_bld.add_argument("--build-number", type=int)
     p_bld.add_argument("--version", required=True, help="Release version (e.g. 0.8.0 or v0.8.0)")
     p_bld.add_argument("--repo-root", default=str(ROOT), help="Karto repository root")
     p_bld.add_argument("--dist-dir", default=str(ROOT / "dist"), help="Working dist directory")

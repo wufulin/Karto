@@ -33,15 +33,23 @@ struct KartoApp: App {
     @NSApplicationDelegateAdaptor(KartoAppDelegate.self) private var appDelegate
     @StateObject private var store: AppStore
 
+    @StateObject private var updates: UpdateStore
+
     init() {
         let appStore = AppStore()
         appStore.applyLaunchLanguage()
+        _updates = StateObject(wrappedValue: UpdateStore(client: StableUpdate(paths: appStore.paths)))
         _store = StateObject(wrappedValue: appStore)
     }
 
     var body: some Scene {
         WindowGroup(BrandConfig.appName) {
             KartoRootView(store: store)
+                .overlay(alignment: .topTrailing) {
+                    UpdateCard(updates: updates, export: store.exportSession)
+                        .environment(\.kartoLanguage, store.resolvedLanguage)
+                }
+                .task { await updates.start() }
                 .frame(
                     minWidth: KartoTheme.Metrics.minWindowWidth,
                     minHeight: KartoTheme.Metrics.minWindowHeight
@@ -67,6 +75,9 @@ struct KartoApp: App {
                         ),
                     ])
                 }
+            }
+            CommandGroup(after: .appInfo) {
+                Button(L("检查更新…", "Check for Updates…")) { updates.check() }
             }
             CommandMenu(L("语言", "Language")) {
                 ForEach(AppLanguage.allCases) { option in

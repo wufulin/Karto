@@ -1,6 +1,6 @@
 # 09 · Karto 桌面客户端在线更新
 
-> 2026-12-31 · [D-019](05-decision-log.md) 已确定设计。[U0～U4](03-implementation-plan.md) 均待实施。本文中的频道、签名文件、安装行为和验收场景均为设计目标。
+> 2027-01-01 · [D-019](05-decision-log.md) 的 [U0、U1](03-implementation-plan.md) 已接入代码，生产签名根和频道未启用，GU0、GU1 待验收。下文保留完整目标，U2～U4 待实施。
 
 **发布安装包与向客户端推送更新分开进行。** 官网跟随正式 Release。已安装的 Karto 只展示对应平台、安装方式和频道已放行的版本。用户确认后，整个安装过程只使用那一份文件。
 
@@ -46,7 +46,7 @@ flowchart TD
 ### 2.2 放行、暂停与撤回
 
 - **放行**由维护者在受保护的推送任务中选择已发布标签、平台和安装器。任务校验源提交、发布文件和对应升级演练记录。草稿、预发布、尚未验收的安装器不能进入稳定频道。可先开放 NSIS，同时让 macOS 继续提供已验证的旧目标。
-- **发布索引**时串行化频道写入，基于最新修订号只改选中的目标，签名后一次发布完整快照。索引存放在持久、版本化的发布记录中。当前 [Pages 构建脚本](../tools/build_site.py) 只输出官网文件，接入时每次部署都要带上最后一次批准的索引并核对修订号。官网重建、重跑旧任务或发布新版都不能自行改变推送目标。部署失败保留上一有效快照并告警。
+- **发布索引**时串行化频道写入，基于最新修订号只改选中的目标，签名后一次发布完整快照。索引存放在持久、版本化的发布记录中。[Pages 构建脚本](../tools/build_site.py) 携带最后一次批准的签名索引。放行前还须核对修订号。官网重建、重跑旧任务或发布新版都不能自行改变推送目标。部署失败保留上一有效快照并告警。
 - **暂停**将对应目标置为 `paused`，阻止新下载及尚未交给安装器的操作。**撤回**还要把文件摘要加入签名撤回列表 `revokedSha256`，删除命中的待装缓存。两种操作都递增修订号。恢复推送必须发布更高修订号的有效快照。已交给安装器的事务等待结果，已安装的版本通过后续修复版升级，不强制降级。
 - **定向公告**随频道签名，含 `id`、平台、受影响版本范围、有效期和本地化纯文本。适用于更新器故障和手动修复提示。公告无法执行命令，也不负责阻断安装。已关闭自动检查或离线的客户端在下次成功检查时才看到变更。
 
@@ -61,7 +61,7 @@ flowchart TD
 | `channel` | 用户选择与签名索引中的频道 | 默认 `stable`，排除全部预发布。将来显式选择 `beta` 后，允许更高预发布及同一数字版本的正式版或更高正式版 |
 | `revision` | 每个频道独立递增的签名索引修订号 | 发布、暂停、撤回、续期均递增。不得用它判断产品版本 |
 
-当前 [macOS 版本处理](../tools/package_macos_app.py) 和 [Windows 打包注入](../.github/workflows/release.yml) 都会把 `0.9.0-beta.1`、`0.9.0-beta.2`、`0.9.0-rc.1` 与 `0.9.0` 的数字部分归为 `0.9.0`。U0 将这四个版本作为跨端共用的顺序测试，另测 `beta.2 < beta.10`。切回稳定频道后等待更高正式版。
+旧版打包会把 `0.9.0-beta.1`、`0.9.0-beta.2`、`0.9.0-rc.1` 与 `0.9.0` 的数字部分归为 `0.9.0`。[macOS 打包](../tools/package_macos_app.py)和 [Windows 打包](../tools/package_windows_app.py) 现保留完整版本，共用这四个版本的顺序测试，另测 `beta.2 < beta.10`。切回稳定频道后等待更高正式版。
 
 - macOS 将完整版本写入 `KartoReleaseVersion`，数字版写入 `CFBundleShortVersionString`。按十进制从右向左各取两位作为末两段，将构建号映射到 [CFBundleVersion](https://developer.apple.com/documentation/bundleresources/information-property-list/cfbundleversion) 与 [sparkle:version](https://sparkle-project.org/documentation/publishing/) 的同一数值，例如 `10001 → 1.0.1`。从高于历史内部版本的有效编号开始，超限时终止构建。
 - Windows 保留完整 SemVer 作为 Tauri `package_info().version`、更新签名及清单版本，构建号单独随包写入。[MSI ProductVersion](https://learn.microsoft.com/en-us/windows/win32/msi/productversion) 只比较前三段数字，首期仅分发稳定版 MSI。验证同一 UpgradeCode 下的严格递增映射之前，不开放 MSI 预览和自动升级。
@@ -108,7 +108,7 @@ flowchart TD
       "platform": "windows-x64",
       "installerType": "nsis",
       "minOs": "10.0.22000",
-      "url": "https://github.com/wufulin/Karto/releases/download/v0.9.0/Karto-0.9.0-windows-x64-setup-unsigned.exe",
+      "url": "https://github.com/wufulin/Karto/releases/download/v0.9.0/Karto-0.9.0-windows-x64-setup.exe",
       "size": 12345678,
       "sha256": "<该 EXE 的 SHA-256>",
       "systemSignature": "unsigned",
@@ -135,7 +135,7 @@ flowchart TD
 ### 4.1 检查、确认与失败恢复
 
 - 遵守[零遥测约定](../SECURITY.md)。自动检查默认开启，启动后延迟 4 秒异步执行，24 小时内最多尝试一次。只请求静态文件，按本机条件筛选，不上传设备标识、游戏、TitleID、密钥、路径、存档或安装结果。关闭后不后台联网。断网不影响已有的本地功能。
-- macOS「Karto → 检查更新…」和 Windows 顶栏菜单可随时手动检查，忽略节流和跳过记录。后台检查无更新或失败时保持安静。启动时按安装失败、定向公告、可用更新、升级亮点的次序最多展示一张非阻断卡片，其余信息留在更新详情中。遵循[现有交互规范](02-ui-ux-design-spec.md)。
+- macOS「Karto → 检查更新…」和 Windows 顶栏「检查更新」按钮可随时手动检查，忽略节流和跳过记录。后台检查无更新或失败时保持安静。启动时按安装失败、定向公告、可用更新、升级亮点的次序最多展示一张非阻断卡片，其余信息留在更新详情中。遵循[现有交互规范](02-ui-ux-design-spec.md)。
 - 显示当前和目标版本、更新要点、实际验证的更新签名与系统签名状态。用户可下载、稍后提醒或跳过该频道的这个版本。仅显示实测进度和速度，长度已知才显示百分比。下载和安装都由用户决定，不强制升级，不在关机时静默安装。
 - 偏好单独保存在数据根下的 `updates/preferences.json`，字段可缺省，包括 `autoCheck`、`channel`、`skippedVersion` 和 `seenNoticeIDs`。检查时间、已验证的修订号和待安装记录分开原子持久化。旧版缺少文件时沿用默认值，不回写整份通用偏好，不触碰 Android 密钥备份状态。损坏时保留现场并提供修复入口，不能把损坏的修订记录当首次安装。
 - 超时可「重试」或「打开官方发布页」。空间不足时展示实测差额并提供「释放空间」。文件校验失败时删除本次下载并提示「重新下载」。系统签名由正式退回未签名、发布者不匹配、系统版本过低时禁止交给安装器，解释原因并提供官方入口。
@@ -222,3 +222,19 @@ flowchart TD
 | **U4 / GU4** 托管运行时 | 在无源码仓库、无 Git 依赖的安装环境中，Mac 验证 macOS、Android 和 iOS 共享壳，Win11 验证 x64 和 Android 出包。覆盖同 pin 不同补丁、仅变更 DEX、目录单独更新、失效缓存、版本不兼容、损坏归档、切换中断、回退和离线再次出包 |
 
 每阶段执行[工程五项门禁](../AGENTS.md)，分别记录自动化结果和各平台实机结论。升级后复核用户数据与 Android 备份门禁，失败只暂停受影响的目标。MSI 原地升级、预览频道和镜像分别立项验收。
+
+## 9. U0、U1 实施与恢复手册
+
+### 9.1 构建和放行
+
+- [发布任务](../.github/workflows/release.yml)将工作流运行序号和尝试次数映射为 `10000 + run_number × 100 + run_attempt`。同次最多 99 次尝试，构建号上限 99999999。续传使用同一批文件。旧任务重建不能替换已发布附件，重新构建须使用新版本及新工作流运行。不要重置工作流序号。顶端提交含 `[skip release]` 时暂缓发版，含 `[skip pages]` 时该次主线推送不部署官网。
+- [内置公钥表](../frontend/Sources/KartoCore/Resources/update-keys.json)默认四组均为空。此时客户端只提供官方入口，不访问频道。发布流程只生成常规安装包、SBOM 和校验和。首次启用须独立授权，先核验各角色指纹并同步登记四组公钥。channel、manifest、dmg 的值为原始 Ed25519 公钥的 Base64，tauri 为 CLI 生成的公钥文件内容。每组允许按 keyId 并存多个公钥，禁止登记测试根。
+- 在受保护的 `update-signing` 环境启用 `KARTO_UPDATE_SIGNING=enabled`，配置 `MANIFEST_KEY_ID`、`DMG_KEY_ID`、`TAURI_KEY_ID` 及对应密文 `MANIFEST_KEY_B64`、`DMG_KEY_B64`（Base64 编码的 PEM）、`TAURI_SIGNING_PRIVATE_KEY`、`TAURI_SIGNING_PRIVATE_KEY_PASSWORD`。使用 OpenSSL 3 和 Tauri CLI 2.13.1。[清单工具](../tools/update_release.py)核对最终元数据和密钥，签名后才生成 SBOM 与校验和。回读附件须逐字节一致。正式发布与草稿均无频道私钥。
+- 放行操作与发版隔离。[离线工具](../tools/update_channel.py)读取独立环境的 `CHANNEL_KEY_ID`、`CHANNEL_KEY_B64`，运行 `python3 -B tools/update_channel.py previous.json changes.json candidate.json`。前一份文件须为已签快照，首次使用空对象。变更提供 `baseRevision` 和按安装器划分的 `targets`。启用项提供 `state=active`、`tag`、回读的 `manifest` 路径及同目录文件、`sourceCommit`、`draft`、`prerelease`、`verifiedSha256` 和 `acceptance` 验收记录引用。工具验证清单签名和附件摘要，发布状态与实测记录需由放行人独立核对。输出是有效期七天的候选快照，命令不发布。获批后仅将最新签名快照存为 `updates/v1/stable.json`，由 Pages 原样携带。生产审批、串行写入和续期尚未演练。
+- 发现异常时对相应目标签发更高修订的 `paused` 或 `revoked` 决定，撤回时提供 `sha256`。保留其余目标，不回退已核验的修订号。签名根失效时通过官方安装包恢复。
+
+### 9.2 客户端与安装目录
+
+- [NSIS](../windows/src-tauri/installer/karto.nsi) 调用[迁移脚本](../windows/src-tauri/installer/migration.ps1)。关闭旧进程后在独立根的全新子目录复制文件、逐一核对摘要，并用 `--karto-install-check` 探测 WebView2。只有这一步成功才切换当前用户卸载登记和原有 Karto 快捷方式。切换中断时重跑安装器，先按 `KartoMigration` 恢复旧入口。复制中断的子目录与旧程序会保留。卸载只移除登记目录内与清单摘要相符的程序文件。多重安装、目录联接、身份不明时需先修复相应安装。MSI 沿用同类型手动安装。
+- [Swift](../frontend/Sources/KartoCore/StableUpdate.swift) 和 [Rust](../windows/crates/karto-core/src/update.rs) 限制索引和清单各 1 MiB、单个安装包 256 MiB。客户端只把验签文件显示在 Finder 或资源管理器，不执行文件，不推断安装成功。断网后重试会复核缓存和固定目标。macOS 还核对团队与公证并写入隔离属性。Windows 按本机签名和实际 Authenticode 状态阻断降级或发布者变化。
+- [共用测试样本](../tools/tests/update-v1.json)只有临时公钥、签名和模拟内容。运行 Python、Swift、Rust 测试及 `pwsh -NoProfile -File tools/tests/test_update_migration.ps1` 可复现离线检查、目标变化、撤回与模拟登记恢复。实际 Windows 11 升级、卸载和重装，双端系统验签、首次手动安装后的下一次检查以及受保护发布演练均须单独留证。离屏渲染和模拟数据不替代这些验收。

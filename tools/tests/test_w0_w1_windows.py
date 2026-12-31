@@ -136,6 +136,10 @@ globalThis.window = {{
         calls.push({{ cmd, arg }});
         switch (cmd) {{
           case "get_app_snapshot": return snap();
+          case "desktop_update":
+            if (Object.keys(arg).some(k => !["action","id"].includes(k))) throw new Error("Unexpected update input");
+            return {{current:"0.9.0",autoCheck:true,notices:[],target:arg.action==="check" ?
+              {{version:"1.0.0",kind:"msi",id:"confirmed",system:"unsigned",size:10,notes:{{en:["<b>Notes</b>"]}}}} : null}};
           case "set_ui_language": return snap();
           case "set_game_favorite":
             favoriteWrites.push(arg);
@@ -170,6 +174,7 @@ globalThis.document = {{
   getElementById: (id) => (elements[id] ??= {{
     id,
     innerHTML: "",
+    contains() {{ return false; }},
     textContent: "",
     style: {{}},
     setAttribute() {{}},
@@ -250,6 +255,12 @@ if (!gameBStage.includes("Update detected without base game")) {{
 }}
 if (/[\\u4e00-\\u9fff]/.test(gameBStage)) {{
   throw new Error("CJK leaked in Game B Fold view in EN mode");
+}}
+await click("check-updates");
+const card = elements["update-card"];
+if (card.hidden || !card.innerHTML.includes("1.0.0") || !card.innerHTML.includes("&lt;b&gt;Notes&lt;/b&gt;") ||
+    !card.innerHTML.includes("Download & verify") || card.innerHTML.includes("<b>Notes</b>")) {{
+  throw new Error("Update display or escaping failed: " + card.innerHTML);
 }}
 console.log("LIVE_IPC_OK");
 """

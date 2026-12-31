@@ -1995,3 +1995,31 @@ body.has-preview-bar .app-shell {
     width: 220px;
   }
 }
+
+.update-card:not([hidden]) {
+  position: absolute;
+  z-index: 24;
+  top: 70px;
+  right: 24px;
+  width: 390px;
+  max-height: calc(100% - 100px);
+  overflow: auto;
+  overflow-wrap: anywhere;
+  display: grid;
+  gap: 14px;
+  padding: 18px 20px 20px;
+  color: var(--karto-color-text-primary);
+  background: var(--karto-color-surface-popover);
+  border: 1px solid var(--karto-color-border);
+  border-radius: var(--karto-radius-modal);
+  box-shadow: 0 8px 24px rgba(0,0,0,.35);
+}
+.update-title, .update-actions {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  color: var(--karto-color-text-secondary);
+}
+.update-card strong { font-size: var(--karto-text-modal-title); }

@@ -3,15 +3,22 @@
 
 mod commands;
 mod runner;
+mod updates;
 
 use commands::AppState;
 
 fn main() {
+    if std::env::args_os().nth(1).as_deref() == Some(std::ffi::OsStr::new("--karto-install-check")) {
+        std::process::exit(i32::from(tauri::webview_version().is_err()));
+    }
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .manage(AppState::discover())
+        .manage(updates::Updates::default())
         .invoke_handler(tauri::generate_handler![
             commands::get_app_snapshot,
+            updates::desktop_update,
+            updates::cancel_update,
             commands::set_ui_language,
             commands::set_game_favorite,
             commands::probe_host_and_toolchains,

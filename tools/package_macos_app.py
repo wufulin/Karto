@@ -379,7 +379,8 @@ def resolve_notary_auth(
     return None
 
 
-def build_info_plist(*, display_version: str, plist_version: str) -> bytes:
+def build_info_plist(*, display_version: str, plist_version: str, build_number: int | None = None) -> bytes:
+    from release_version import bundle_build
     payload = {
         "CFBundleDevelopmentRegion": "en",
         "CFBundleDisplayName": BC.APP_NAME,
@@ -390,8 +391,10 @@ def build_info_plist(*, display_version: str, plist_version: str) -> bytes:
         "CFBundleLocalizations": ["en", "zh-Hans"],
         "CFBundleName": BC.APP_NAME,
         "CFBundlePackageType": "APPL",
-        "CFBundleShortVersionString": display_version,
-        "CFBundleVersion": plist_version,
+        "CFBundleShortVersionString": plist_version,
+        "KartoReleaseVersion": display_version,
+        "CFBundleVersion": bundle_build(build_number) if build_number is not None else plist_version,
+        **({"KartoBuildNumber": build_number} if build_number is not None else {}),
         "LSApplicationCategoryType": "public.app-category.utilities",
         "LSMinimumSystemVersion": MINIMUM_MACOS_VERSION,
         "NSHighResolutionCapable": True,
@@ -476,6 +479,7 @@ def assemble_app_bundle(
     stage_dir: Path,
     display_version: str,
     plist_version: str,
+    build_number: int | None = None,
     generate_icon: bool = True,
 ) -> Path:
     executable = bin_dir / "KartoApp"
@@ -505,7 +509,7 @@ def assemble_app_bundle(
             generate_icns(icon_src, resources_dir / "AppIcon.icns")
 
     (app_bundle / "Contents" / "Info.plist").write_bytes(
-        build_info_plist(display_version=display_version, plist_version=plist_version)
+        build_info_plist(display_version=display_version, plist_version=plist_version, build_number=build_number)
     )
 
     for license_name in release_sbom.REQUIRED_LICENSE_FILES:
@@ -877,6 +881,7 @@ def cmd_build(args: argparse.Namespace) -> int:
         bin_dir=bin_dir,
         stage_dir=stage_dir,
         display_version=safe_version,
+        build_number=args.build_number,
         plist_version=plist_version,
     )
 
@@ -926,6 +931,7 @@ def cmd_build(args: argparse.Namespace) -> int:
     meta = {
         "platform": "macos-arm64",
         "version": safe_version,
+        "buildNumber": args.build_number,
         "artifact": dmg_name,
         "signed": is_dev_id,
         "notarized": notarized,
@@ -1028,6 +1034,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_doc.set_defaults(func=cmd_doctor)
 
     p_build = sub.add_parser("build", help="Build Karto.app, sign, package .dmg, and optionally notarize")
+    p_build.add_argument("--build-number", type=int)
     p_build.add_argument("--version", default="", help="Release version or tag (e.g. v0.6.0)")
     p_build.add_argument("--repo-root", default=str(ROOT), help="Repository root directory")
     p_build.add_argument("--bin-dir", default="", help="Existing SwiftPM release bin directory (skips swift build)")

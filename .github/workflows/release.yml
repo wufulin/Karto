@@ -50,6 +50,7 @@ jobs:
     outputs:
       should_release: ${{ steps.plan.outputs.should_release }}
       tag: ${{ steps.plan.outputs.tag }}
+      build: ${{ steps.plan.outputs.build }}
       version: ${{ steps.plan.outputs.version }}
       semver: ${{ steps.plan.outputs.semver }}
       base_tag: ${{ steps.plan.outputs.base_tag }}
@@ -95,6 +96,9 @@ jobs:
             INPUT_TAG="v0.0.0-signing.${GITHUB_RUN_ID}.${GITHUB_RUN_ATTEMPT}"
           fi
 
+          # The workflow run number persists across retries. Reserve 99 builds per run.
+          test "$GITHUB_RUN_ATTEMPT" -le 99
+          echo "build=$((10000 + GITHUB_RUN_NUMBER * 100 + GITHUB_RUN_ATTEMPT))" >> "$GITHUB_OUTPUT"
           python3 -B tools/release_version.py plan \
             --event "${PLAN_EVENT}" \
             --ref-name "${REF_NAME}" \
@@ -215,6 +219,7 @@ jobs:
           PKG_ARGS=(
             build
             --version "${VERSION}"
+            --build-number "${{ needs.plan-release.outputs.build }}"
             --bin-dir "${BIN_DIR}"
             --stage-dir dist/stage
             --out-dir dist/out
@@ -316,8 +321,15 @@ jobs:
             $env:CERT_PFX_B64 = $null
             $signArgs = @("--pfx", $pfxPath)
           }
-          python -B tools\package_windows_app.py build --version $env:VERSION @signArgs
+          python -B tools\package_windows_app.py build --version $env:VERSION --build-number ${{ needs.plan-release.outputs.build }} @signArgs
           if ($LASTEXITCODE -ne 0) { throw "Windows packaging failed." }
+          $metadata = Get-Content dist/meta/windows.json -Raw | ConvertFrom-Json
+          $expected = if ($metadata.signed) { "Valid" } else { "NotSigned" }
+          foreach ($file in Get-ChildItem dist/out -File) {
+            if ((Get-AuthenticodeSignature -LiteralPath $file.FullName).Status.ToString() -ne $expected) {
+              throw "Unexpected Authenticode status for $($file.Name)"
+            }
+          }
 
       - name: Clean up temporary Windows signing certificate
         if: always()
@@ -342,6 +354,7 @@ jobs:
 
   publish-release:
     name: "Tag, SBOM, SHA256 & Publish Release"
+    environment: update-signing
     needs: [plan-release, build-macos, build-windows]
     if: needs.plan-release.outputs.should_release == 'true' && !inputs.verify_macos
     runs-on: ubuntu-latest
@@ -383,6 +396,36 @@ jobs:
           python3 -B tools/stage_release_installers.py
           ls -lh release-assets
 
+      - name: Reject an older release run after a newer workflow run
+        if: github.run_attempt > 1
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          latest=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/release.yml/runs?per_page=1" --jq '.workflow_runs[0].run_number')
+          test "$GITHUB_RUN_NUMBER" -ge "$latest" || { echo "Use a new release run for a newer build number."; exit 1; }
+
+      - name: Prepare pinned update signer and verifier
+        if: vars.KARTO_UPDATE_SIGNING == 'enabled'
+        run: |
+          npm install --global @tauri-apps/cli@2.13.1
+          cargo build --locked --manifest-path windows/Cargo.toml -p karto-core --example verify_update
+
+      - name: Bind final installer bytes to this build (no channel publication)
+        env:
+          VERSION: ${{ needs.plan-release.outputs.version }}
+          BASE_TAG: ${{ needs.plan-release.outputs.base_tag }}
+          BUILD: ${{ needs.plan-release.outputs.build }}
+          KARTO_UPDATE_SIGNING: ${{ vars.KARTO_UPDATE_SIGNING }}
+          MANIFEST_KEY_ID: ${{ vars.MANIFEST_KEY_ID }}
+          DMG_KEY_ID: ${{ vars.DMG_KEY_ID }}
+          TAURI_KEY_ID: ${{ vars.TAURI_KEY_ID }}
+          MANIFEST_KEY_B64: ${{ secrets.MANIFEST_KEY_B64 }}
+          DMG_KEY_B64: ${{ secrets.DMG_KEY_B64 }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        run: python3 -B tools/update_release.py --version "$VERSION" --build "$BUILD" --commit "$GITHUB_SHA" --base "$BASE_TAG"
+
       - name: Generate SPDX 2.3 JSON SBOM & SHA256SUMS.txt
         env:
           VERSION: ${{ needs.plan-release.outputs.version }}
@@ -400,7 +443,7 @@ jobs:
           (
             cd release-assets
             shopt -s nullglob
-            LC_ALL=C sha256sum *.dmg *.exe *.msi *.spdx.json > SHA256SUMS.txt
+            LC_ALL=C sha256sum *.dmg *.exe *.msi *.json *.sig > SHA256SUMS.txt
           )
           cat release-assets/SHA256SUMS.txt
 
@@ -461,7 +504,11 @@ jobs:
         run: |
           set -euo pipefail
           if gh release view "${TAG}" >/dev/null 2>&1; then
-            gh release upload "${TAG}" release-assets/* --clobber
+            gh release download "${TAG}" --dir existing-assets
+            diff -qr existing-assets release-assets || {
+              echo "::error::Existing release differs. Use a new version."
+              exit 1
+            }
             EDIT_ARGS=(
               "${TAG}"
               --title "Karto ${TAG}"
@@ -500,6 +547,9 @@ jobs:
             fi
             gh release create "${CREATE_ARGS[@]}"
           fi
+          gh release download "${TAG}" --dir verified-assets
+          diff -qr verified-assets release-assets
+          (cd verified-assets && sha256sum -c SHA256SUMS.txt)
 
       - name: Refresh GitHub Pages landing page with new stable release
         if: needs.plan-release.outputs.publish_pages == 'true'

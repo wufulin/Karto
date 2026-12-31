@@ -11,7 +11,9 @@
 
 ## Reporting a Security Vulnerability / 报告安全漏洞
 
-Karto is an offline, zero-telemetry desktop workbench that runs local build scripts, reads user-supplied files, manages local Android signing keystores, and imports/exports portable save archives.
+Karto is an offline-capable, zero-telemetry desktop workbench that runs local build scripts, reads user-supplied files, manages local Android signing keystores, and imports/exports portable save archives.
+
+Builds with enrolled update keys can fetch static signed metadata from GitHub Pages and GitHub Releases at startup, at most once per day. Turn off daily checks in Check for Updates to use manual checks only. Karto downloads installers only after confirmation and sends no library, key, save or installation data. See the [update protocol](docs/09-client-online-update-spec.md).
 
 If you discover a security vulnerability (for example: shell/command injection in build orchestration, path traversal in save ZIP extraction, unintended exposure of local keystore credentials, or supply-chain issues in build/release scripts):
 

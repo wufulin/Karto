@@ -41,7 +41,7 @@ class WindowsPackagingTests(unittest.TestCase):
 
     def test_build_tauri_override_config_sign_command_modes(self) -> None:
         plain = win_pkg.build_tauri_override_config(version="v1.0.0-rc.2")
-        self.assertEqual(plain, {"version": "1.0.0"})
+        self.assertEqual(plain, {"version": "1.0.0-rc.2"})
 
         script_path = REPO_ROOT / "tools" / "windows_sign_file.ps1"
         script_cfg = win_pkg.build_tauri_override_config(
@@ -101,9 +101,8 @@ class WindowsPackagingTests(unittest.TestCase):
                 self.assertFalse((bundle / "nsis").exists())
                 self.assertFalse((bundle / "msi").exists())
                 (bundle / "nsis").mkdir(parents=True)
-                (bundle / "msi").mkdir(parents=True)
+                self.assertIn("nsis", cmd)
                 (bundle / "nsis" / "Karto_1.2.3_x64-setup.exe").write_bytes(b"nsis-new")
-                (bundle / "msi" / "Karto_1.2.3_x64_en-US.msi").write_bytes(b"msi-new")
                 return mock.Mock(returncode=0)
 
             with (
@@ -114,13 +113,13 @@ class WindowsPackagingTests(unittest.TestCase):
                 self.assertEqual(win_pkg.main(args), 0)
                 run.assert_called_once()
                 config = Path(run.call_args.args[0][-1])
-                self.assertEqual(json.loads(config.read_text()), {"version": "1.2.3"})
-            names = ("Karto-1.2.3-rc.1-windows-x64-setup.exe", "Karto-1.2.3-rc.1-windows-x64.msi")
+                self.assertEqual(json.loads(config.read_text()), {"version": "1.2.3-rc.1"})
+            names = ("Karto-1.2.3-rc.1-windows-x64-setup.exe",)
             self.assertEqual({p.name for p in out.iterdir()}, set(names))
             self.assertEqual((out / names[0]).read_bytes(), b"nsis-new")
-            self.assertEqual((out / names[1]).read_bytes(), b"msi-new")
+            self.assertFalse(any(out.glob("*.msi")))
             self.assertEqual(json.loads(meta.read_text()), {
-                "platform": "windows-x64", "nsis": names[0], "msi": names[1],
+                "platform": "windows-x64", "nsis": names[0],
                 "signed": False, "signing_provider": "none",
             })
 

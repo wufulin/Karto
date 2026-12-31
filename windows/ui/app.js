@@ -57,6 +57,9 @@ import {
   renderTopBar,
 } from "./views.js";
 
+import { setupUpdates } from "./updates.js";
+
+const updates = setupUpdates();
 const state = {
   view: "home", // home | library | export | progress
   snapshot: null,
@@ -168,6 +171,7 @@ function renderPreviewBar() {
 }
 
 function render() {
+  updates.refresh();
   renderPreviewBar();
   const immersive = state.view === "home";
   elApp.classList.toggle("is-immersive", immersive);
@@ -621,6 +625,7 @@ document.addEventListener("click", async (ev) => {
   const action = target.dataset.action;
 
   const allowedDuringExport = new Set([
+    "check-updates",
     "cancel-build",
     "toggle-logs",
     "copy-diag",
@@ -638,6 +643,11 @@ document.addEventListener("click", async (ev) => {
 
   try {
     switch (action) {
+      case "check-updates":
+        state.langPopoverOpen = state.devicePopoverOpen = state.moreMenuOpen = false;
+        render();
+        updates.check();
+        break;
       case "go-home":
         state.view = "home";
         state.modal = null;
