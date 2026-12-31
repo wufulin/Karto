@@ -33,6 +33,12 @@ final class UpdateCardTests: XCTestCase {
         let client = StableUpdate(directory: dir, version: "0.9.0", build: 10000,
                                   keys: try XCTUnwrap(data["keys"] as? UpdateKeys), source: source)
         let updates = UpdateStore(client: client)
+        XCTAssertTrue(updates.automatic)
+        updates.setAutomatic(false)
+        XCTAssertFalse(updates.automatic)
+        XCTAssertFalse(UpdateStore(client: client).automatic)
+        updates.setAutomatic(true)
+        XCTAssertTrue(UpdateStore(client: client).automatic)
         updates.check()
         updates.dismiss()
         XCTAssertFalse(updates.visible)

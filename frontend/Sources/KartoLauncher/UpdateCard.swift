@@ -102,8 +102,11 @@ public struct UpdateCard: View {
         if updates.phase == .failed(.state) {
             Button(L("查看更新目录", "Show update folder")) { NSWorkspace.shared.open(updates.client.directory) }
         }
-        Toggle(L("每天自动检查", "Check daily"), isOn: Binding(get: { updates.automatic }, set: updates.setAutomatic))
-            .toggleStyle(.switch).controlSize(.small)
+        Toggle(L("每天自动检查", "Check daily"), isOn: Binding(
+            get: { updates.automatic },
+            set: { updates.setAutomatic($0) }
+        ))
+        .toggleStyle(.switch).controlSize(.small)
         HStack {
             Link(L("官方发布页", "Releases"), destination: URL(string: "https://github.com/wufulin/Karto/releases")!)
             Spacer()
