@@ -9,10 +9,14 @@ import re
 import shutil
 from string import Template
 
+from update_channel import read_snapshot
+from update_release import KEYS
+
 ROOT = Path(__file__).resolve().parents[1]
 RESOURCES = ROOT / "frontend/Sources/KartoLauncher/Resources"
 STYLESHEET = ROOT / "site/site.css"
 SCRIPT = ROOT / "site/site.js"
+APPROVED_FEED = ROOT / "updates/v1/stable.json"
 PUBLIC_FILES = (
     # Previously cached HTML still references these standalone URLs.
     STYLESHEET,
@@ -67,6 +71,13 @@ def build(release: dict, output: Path) -> None:
     for asset in PUBLIC_FILES:
         shutil.copyfile(asset, output / asset.name)
     (output / "index.html").write_text(html, encoding="utf-8")
+    # Only carry the last independently approved snapshot. Never derive it from latest.
+    if APPROVED_FEED.is_file():
+        data = APPROVED_FEED.read_bytes()
+        read_snapshot(data, json.loads(KEYS.read_text()))
+        target = output / "updates/v1/stable.json"
+        target.parent.mkdir(parents=True)
+        target.write_bytes(data)
 
 
 if __name__ == "__main__":

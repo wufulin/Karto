@@ -209,11 +209,11 @@ python3 -B tools/build_site.py "$work/release.json" "$work/Karto"
 
 按 [D-020](05-decision-log.md)，正式发布的 macOS 作业只从受保护的 `macos-signing` 环境取凭据。临时钥匙串用于签署应用和 DMG，Apple 接受公证后装订票据，再只读挂载验证最终应用和映像。任何一项失败都会阻止发布。手动选择 `verify_macos` 时执行同一套检查，只保留 Actions 产物。配置和恢复步骤见 [CONTRIBUTING.md](../CONTRIBUTING.md)。
 
-## 11. 桌面客户端在线更新（设计已确定，待实施）
+## 11. 桌面客户端在线更新（U0、U1 待验收）
 
-[决策 D-019](05-decision-log.md) 在现有 D-017 自动发版流程之后增加独立的推送步骤。官网仍可展示最新正式版，macOS 和 Windows 启动器仅接受签名频道已放行的固定版本。客户端在用户确认后复核安装目标，安装与出包互斥。离线检查失败不影响已有功能。
+[决策 D-019](05-decision-log.md) 在现有 D-017 自动发版流程之后增加独立的推送步骤。官网仍可展示最新正式版，macOS 和 Windows 启动器仅接受签名频道已放行的固定版本。客户端在下载前和显示已验证文件前复核用户确认的目标。出包期间可以下载，出包结束后才能显示文件。用户自行退出并安装，原地安装的进程间互斥留到 U2、U3。离线检查失败不影响已有功能。
 
-首期提供校验下载和手动安装。Windows 先迁移历史安装目录，再接入 Tauri 的 NSIS 更新。macOS 正式签名和公证后接入 Sparkle。引擎、构建资源和兼容目录采用独立版本与可回退的本地快照。详见 [09 客户端在线更新规范](09-client-online-update-spec.md)。
+Swift 和 Rust 共用按用途划分的[公钥表](../frontend/Sources/KartoCore/Resources/update-keys.json)。未配置公钥时不发起更新请求。各端把偏好、最高修订号和验签缓存单独写入应用数据根下的 `updates/`。Windows 的[安装器](../windows/src-tauri/installer/karto.nsi)先在独立目录验证新程序，再切换登记和快捷方式。详见 [09 客户端在线更新规范](09-client-online-update-spec.md)。
 
 ## 12. 客户端双语与跨端偏好
 

@@ -136,6 +136,9 @@ export function renderFoldTopBar(state, esc, renderDevicePopover, renderLanguage
     ` : ""}
     <div class="spacer"></div>
     <div class="topbar-trailing">
+      <button class="fold-icon-btn" data-action="check-updates" title="${esc(bi("检查更新…", "Check for Updates…"))}" aria-label="${esc(bi("检查更新", "Check for Updates"))}">
+        ${SVG.refresh}
+      </button>
       ${browsing && !isLibrary && hasGames ? `
         <button class="fold-icon-btn" data-action="open-library-search" title="${esc(bi("搜索游戏  Ctrl+F", "Search Games  Ctrl+F"))}" aria-label="${esc(bi("搜索游戏", "Search Games"))}">
           ${SVG.search}

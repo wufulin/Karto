@@ -110,6 +110,12 @@ def parse_stable_tag(tag: str) -> tuple[int, int, int] | None:
     return (int(match.group(1)), int(match.group(2)), int(match.group(3)))
 
 
+def bundle_build(number: int) -> str:
+    if not 10_000 <= number <= 99_999_999:
+        raise ValueError("Build number must fit CFBundleVersion (10000..99999999)")
+    return f"{number // 10000}.{number // 100 % 100}.{number % 100}"
+
+
 def normalize_tag(raw_tag: str) -> tuple[str, str, str, bool]:
     """Validate and normalize a SemVer tag.
 
@@ -123,6 +129,9 @@ def normalize_tag(raw_tag: str) -> tuple[str, str, str, bool]:
         )
     major, minor, patch = int(match.group(1)), int(match.group(2)), int(match.group(3))
     prerelease = match.group(4) or ""
+    if prerelease and any(not item or (item.isdigit() and len(item) > 1 and item.startswith("0"))
+                          for item in prerelease.split(".")):
+        raise ValueError("Invalid prerelease identifiers")
     semver = f"{major}.{minor}.{patch}"
     version = f"{semver}-{prerelease}" if prerelease else semver
     safe_version = re.sub(r"[^A-Za-z0-9._-]+", "-", version).strip("-")
@@ -596,6 +605,7 @@ def render_release_notes(
     footer_links.append(f"**Changelog**: [CHANGELOG.md](https://github.com/{repo}/blob/main/CHANGELOG.md)")
     links_block = "\n".join(footer_links)
 
+    msi_row = f'| Windows 11 x64 | `{win_meta["msi"]}` | MSI Installer |' if win_meta.get("msi") else ""
     installers_section = textwrap.dedent(
         f"""\
 
@@ -605,7 +615,7 @@ def render_release_notes(
         |---|---|---|
         | macOS (Apple Silicon, macOS 14+) | `{mac_meta["artifact"]}` | {mac_status} |
         | Windows 11 x64 | `{win_meta["nsis"]}` | NSIS Installer |
-        | Windows 11 x64 | `{win_meta["msi"]}` | MSI Installer |
+        {msi_row}
         | Software Bill of Materials | `Karto-{version}-sbom.spdx.json` | SPDX 2.3 JSON |
         | Checksums | `SHA256SUMS.txt` | SHA-256 |
 

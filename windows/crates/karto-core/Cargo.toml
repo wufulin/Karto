@@ -13,5 +13,9 @@ sha2.workspace = true
 thiserror.workspace = true
 zip.workspace = true
 
-[dev-dependencies]
+base64 = "0.21.7"
+ed25519-dalek = { version = "2.2", default-features = false, features = ["std"] }
+minisign-verify = "=0.2.4"
+semver = "1"
 tempfile.workspace = true
+fs2 = "0.4"

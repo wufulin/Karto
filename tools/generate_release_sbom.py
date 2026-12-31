@@ -349,7 +349,7 @@ def cmd_sbom(args: argparse.Namespace) -> int:
         adir = Path(args.artifacts_dir).resolve()
         if adir.is_dir():
             for child in sorted(adir.iterdir()):
-                if child.is_file() and child.suffix.lower() in RELEASE_ARTIFACT_EXTS:
+                if child.is_file() and (child.suffix.lower() in RELEASE_ARTIFACT_EXTS | {".sig"} or child.name == "update-manifest.json"):
                     artifacts.append(child)
 
     doc = build_spdx_document(

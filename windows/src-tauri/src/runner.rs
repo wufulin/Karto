@@ -68,6 +68,10 @@ pub struct ActiveBuildController {
 }
 
 impl ActiveBuildController {
+    pub fn running(&self) -> bool {
+        self.is_running.load(Ordering::SeqCst)
+    }
+
     pub fn cancel(&self) -> bool {
         self.cancelled.store(true, Ordering::SeqCst);
         let pid = self.active_pid.load(Ordering::SeqCst);

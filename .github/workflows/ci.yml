@@ -99,6 +99,16 @@ jobs:
             echo "present=false" >> "$GITHUB_OUTPUT"
           fi
 
+      - name: Exercise isolated NSIS migration and check the Tauri host
+        if: matrix.os == 'windows-latest'
+        shell: pwsh
+        run: |
+          ./tools/tests/test_update_migration.ps1
+          cargo check --locked --manifest-path windows/Cargo.toml -p karto-win
+          if ($LASTEXITCODE -ne 0) { throw "Tauri host check failed" }
+          Set-Location windows/src-tauri
+          npx --yes '@tauri-apps/cli@2.13.1' build --debug --bundles nsis
+
       - name: Run karto-core and CLI tests
         if: steps.rust_check.outputs.present == 'true'
         shell: bash

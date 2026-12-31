@@ -35,6 +35,10 @@ The project is licensed under the [MIT License](LICENSE). The table below lists 
 | dynarmic | [lioncash/dynarmic](https://github.com/lioncash/dynarmic) | 0BSD | Windows 11 x64 `karto-engine` host A64→x64 JIT recompiler (W2, with bundled MIT/BSD externals: fmt, mcl, robin-map, xbyak, zydis) |
 | Boost (headers only) | [boostorg/boost](https://github.com/boostorg/boost) | BSL-1.0 | Header-only containers/ICL required at build time by `dynarmic` (fetched into user toolchain dir on demand) |
 | llvm-mingw | [mstorsjo/llvm-mingw](https://github.com/mstorsjo/llvm-mingw) | ISC / Apache-2.0 WITH LLVM-exception | Portable `x86_64-w64-mingw32` Clang + LLD + winpthreads toolchain for building `dm/windows_x64` on Windows 11 x64 |
+| ed25519-dalek 2.2.0 | [dalek-cryptography](https://github.com/dalek-cryptography/curve25519-dalek) | BSD-3-Clause | Verify signed channels and manifests |
+| minisign-verify 0.2.4 | [minisign-verify](https://github.com/jedisct1/rust-minisign-verify) | MIT | Verify Tauri installer signatures and signed versions |
+| ureq, native-tls | [ureq](https://github.com/algesten/ureq), [native-tls](https://github.com/rust-native-tls/rust-native-tls) | MIT (elected) | HTTPS in the native Windows host |
+| base64, semver, fs2, tempfile | [crates.io](https://crates.io/) | MIT (elected) | Encoding, version ordering, disk capacity and atomic staging |
 | Tauri 2 (and Rust crates: serde, serde_json, sha2, zip, thiserror, chrono) | [tauri-apps/tauri](https://github.com/tauri-apps/tauri) | MIT OR Apache-2.0 | Windows 11 x64 launcher shell & cross-platform Rust core (`windows/`, D-009) |
 | titledb | [blawar/titledb](https://github.com/blawar/titledb) | MIT | Optional runtime regional game metadata & Nintendo CDN artwork index fetched on demand to user local cache when automatic cover matching is enabled (never bundled in repository) |
 | Manrope | [sharanda/manrope](https://github.com/sharanda/manrope) | SIL OFL 1.1 | UI typeface (bundled in macOS & Windows desktop clients and on the Karto website) |
