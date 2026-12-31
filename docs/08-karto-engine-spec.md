@@ -31,7 +31,7 @@ Phase E2（`karto-engine@5b0516a7c` + `343e4b2a0c56` `DMSH_SBLEN_BANK` c27 修�
 | **《宝可梦 剑》**（化朗镇室内 720p） | RenderPass / `sub_cpu p50` / `GPU p50` / `FPS p50` | `366` / `10.41 ms` / `15.36 ms` / `56.02 fps` | `≤ 50` / `≤ 7.3 ms` / `≤ 10.0 ms` / `≥ 59.0 fps` | **`45`** / **`7.14 ms`** / `11.75 ms` / **`59.88 fps`**（`IB_POOL_MAX=512` 后 chunk `128 → 13`） |
 | **《宝可梦传说 Z-A》**（密阿雷站 3D） | `nvn_piece_record_bad` / 帧率 | `>630k` 次报错、开场崩溃、c27 缺字；密阿雷站 `20.43 FPS` | 报错归 `0`、3D 与文字正确出画 | **`0` 报错**、c27 文字与菜单修复；密阿雷站稳态 **`40.01 FPS mean`**（E3 ADPF 进一步至 **`42.88 FPS p50`**），`0 drains` |
 
-- **尚未关闭的原因**：RTX 4060 已在 `f4bda331` 的《剑》验证 `DM_VK_GPL=auto`（`fastLinking=1`，247 次链接，零回退），仍缺历史同场景对照与双作长测，见[Windows 回归报告](reviews/2026-12-31-windows-regression.md)；《歧路旅人 2》热稳态 `sub_cpu p50` 距 GE2 目标尚差 `0.46 ms`（`frame p50` 差 `0.43 ms`），留待后续一并评估收口。
+- **尚未关闭的原因**：RTX 4060 已在 `f4bda331` 的《剑》验证 `DM_VK_GPL=auto`（`fastLinking=1`，247 次链接，零回退），多队列修复后同树候选 `f6c76777` 重启时 245 次链接、零回退，仍缺历史同场景对照与双作长测，见[Windows 回归报告](reviews/2026-12-31-windows-regression.md)；《歧路旅人 2》热稳态 `sub_cpu p50` 距 GE2 目标尚差 `0.46 ms`（`frame p50` 差 `0.43 ms`），留待后续一并评估收口。
 
 ---
 

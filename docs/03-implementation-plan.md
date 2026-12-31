@@ -42,7 +42,7 @@
 | 同上 | `GPU p50` / `FPS p50` | `15.36 ms` / `56.02 fps` | `GPU ≤ 10.0 ms`（1080p `≤ 12.0 ms`）；720p `≥ 59.0 fps` | `GPU 11.75 ms` / **`59.88 fps`** | 🟡 帧率达标，GPU 待进一步评估 |
 | **《宝可梦传说 Z-A》**<br>（密阿雷站 3D / 捏脸） | 正确性与稳定性 | `>630k` `nvn_piece_record_bad` + `op 59` + c27 缺字 | `nvn_piece_record_bad = 0`、3D 序幕与文字正确出画 | **`nvn_piece_record_bad = 0`**、`op 59 = 0`、c27 中文字幕与菜单修复；密阿雷站 3D 稳态 `20.43 → 40.01 FPS mean`（E3 ADPF 进一步至 `42.88 FPS p50`），`0 drains` | ✅ 正确性与大幅提速通过 |
 
-> 注：以上 E2 P0–P3 实测数据均采集于 OPPO Find X10（Mali-G1-Ultra MC12）；Windows 11 x64（RTX 4060）已在《剑》验证 `DM_VK_GPL=auto`（`fastLinking=1`），详见[Windows 回归报告](reviews/2026-12-31-windows-regression.md)。
+> 注：以上 E2 P0–P3 实测数据均采集于 OPPO Find X10（Mali-G1-Ultra MC12）；Windows 11 x64（RTX 4060）已在《剑》验证 `DM_VK_GPL=auto`（`fastLinking=1`），多队列修复后《剑》离屏室内 15 分钟未复现 RED，仍缺历史双作对照，详见[Windows 回归报告](reviews/2026-12-31-windows-regression.md)。
 
 ---
 

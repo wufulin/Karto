@@ -25,7 +25,8 @@
 
 | 报告 | 主题 | 测试设备 / 环境 | 引擎基线 | 日期 | 核心价值 |
 |---|---|---|---|---|---|
-| [2026-12-31-windows-regression.md](2026-12-31-windows-regression.md) | Windows x64 离屏进局、隔离存档与 Vulkan 对照 | RTX 4060 Laptop | `karto-engine@f4bda331` + 两项热修 | 2026-12-31 | 《剑》GPL auto 零回退，第二条 NVN 队列仍报 RED，历史双作回归未齐 |
+| [2026-12-31-windows-regression.md](2026-12-31-windows-regression.md) | Windows x64 离屏进局、隔离存档与 Vulkan 对照 | RTX 4060 Laptop | `karto-engine@f4bda331` + 两项热修 | 2026-12-31 | 《剑》GPL auto 零回退，旧版第二条 NVN 队列报 RED，历史双作回归未齐 |
+| [NVN 多队列复测](2026-12-31-windows-regression.md#nvn-多队列复测) | 《剑》离屏存读、GPL 对照、室内 15 分钟 | RTX 4060 Laptop | `f6c76777`（合并后同树 `f16b4930`） | 2027-01-01 | 四组无 RED，旧队列恢复仅 CPU 测试覆盖，调度告警仍在 |
 | [phase-e0a-regression-report.md](phase-e0a-regression-report.md) | E0a 引擎自立回归与 Mac ↔ Android 存档闭环 | OPPO Find X10 + Apple Silicon Mac | `karto-engine@3642d6470bbc`（`v0.6.0-e0a-base`） | 2026-12-11 | 验证 `karto-engine` 切换零漂移及 `nvn_bcdec.c` 跨端编译修复 |
 | [phase-e1-profiling-report.md](phase-e1-profiling-report.md) | E1 Find X10 全栈性能与功耗剖析（Perfetto / simpleperf / `prof_now`） | OPPO Find X10（Mali-G1-Ultra MC12） | `karto-engine@cc99704a9d0f` | 2026-12-11 | 锁定 E2/E3 瓶颈根因、10 组单变量 A/B 对照与量化阈值（后续 Vulkan 回放优化依据） |
 | [phase-e3-mobile-power-astc-report.md](phase-e3-mobile-power-astc-report.md) | E3 Vulkan BC1–3→ASTC 4×4、ADPF 热余量调优与 15 分钟 × 3 轮功耗终验 | OPPO Find X10（Mali-G1-Ultra MC12） | `karto-engine@c3396c3a2edb` | 2026-12-14 | 转码显存 −74.5%～−74.9%、PSNR ≥ 38 dB、功耗/温升实测与 Turnip UI 金样验证（待 Adreno 真机补测） |
