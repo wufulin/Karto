@@ -1,0 +1,16 @@
+[package]
+name = "karto-win"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Karto Windows 11 x64 desktop launcher shell (Tauri 2 + karto-core + WebView2)."
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+karto-core = { path = "../crates/karto-core" }
+serde.workspace = true
+serde_json.workspace = true
+tauri = { version = "2", features = [] }
+tauri-plugin-dialog = "2"

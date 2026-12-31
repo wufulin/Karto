@@ -1,0 +1,90 @@
+Karto — Third-Party & Upstream Attribution Notice
+==================================================================
+
+This project is licensed under the MIT License (see LICENSE). It builds on,
+integrates, or ports code from the following projects. Copyright lines below
+are copied from each project's LICENSE file (checked 2026-12-05).
+
+ARM64 engine family (macOS / iOS / Android) & optional tuned Mac engines
+  - karto-engine — https://github.com/wufulin/karto-engine
+    MIT License, Copyright (c) 2026 seedds; Copyright (c) 2026 Karto contributors
+    (Karto's unified four-platform engine repository, built on droidplay-core & nxnative)
+  - droidplay-core — https://github.com/enjoyerofslop/droidplay-core
+    MIT License, Copyright (c) 2026 seedds
+  - nxnative — https://github.com/seedds/nxnative
+    MIT License, Copyright (c) 2026 seedds
+  - d2r-mobile — https://github.com/jhaizhou-ops/d2r-mobile
+    MIT License, Copyright (c) 2026 jhaizhou (via nxnative)
+  - NX2Apple — https://github.com/LNPANDY/NX2Apple
+    MIT License, Copyright (c) 2026 seedds; Copyright (c) 2026 jhaizhou;
+    Copyright (c) 2026 LNPANDY and NX2Apple contributors
+    (engine.py patch queue, iOS Route C shared shell & DeviceControl/ShellInstall patterns,
+    DMMSLTR1 shader trailer, and GPU BC-to-ASTC 4x4 transcoding patches)
+  - bcdec — https://github.com/iOrange/bcdec
+    MIT License / The Unlicense, Copyright (c) 2022 Sergii "iOrange" Kudlai
+  - MacNativeGames (optional Mac per-game engine) — https://github.com/ly05010419/MacNativeGames
+    MIT License, Copyright (c) 2026 MacNativeGames contributors
+  - kid-with-sword-remake (optional OoT NS2 engine) — https://github.com/cheemu21/kid-with-sword-remake
+    MIT License, Copyright (c) 2026 seedds
+  - no-lag-kart (optional Mario Kart World engine) — https://github.com/kingbumi31/no-lag-kart
+    MIT License, Copyright (c) 2026 seedds
+  - Swap2-Native — https://github.com/mamcjr/Swap2-Native
+    MIT License, Copyright (c) 2026 Swap2-Native contributors;
+    Copyright (c) 2026 moceure (Banana Native); Copyright (c) 2026 seedds
+  - nx2android, nxnative/ subtree only (mkapk.py, apksign.py) — https://github.com/shirai91/nx2android
+    MIT License (nxnative/LICENSE), Copyright (c) 2026 seedds.
+    The rest of the nx2android repository has no license and is NOT used.
+  - libadrenotools — https://github.com/bylaws/libadrenotools
+    BSD-2-Clause, Copyright (c) 2021, Billy Laws
+  - liblinkernsbypass — https://github.com/bylaws/liblinkernsbypass
+    BSD-2-Clause, Copyright (c) 2021, Billy Laws
+  - Ryujinx shader translation libraries (v1.3.2, via karto-engine) — https://github.com/Ryujinx/Ryujinx
+    MIT License, Copyright (c) 2017-2024 Ryujinx Team and Contributors
+  - libopus 1.5.2 (via karto-engine) — https://github.com/xiph/opus
+    BSD-3-Clause, Copyright 2001-2023 Xiph.Org, Skype Limited, Octasic, Jean-Marc Valin,
+    Timothy B. Terriberry, CSIRO, Gregory Maxwell, Mark Borgerding, Erik de Castro Lopo, Mozilla, Amazon
+  - dav1d 1.5.4 (via karto-engine) — https://code.videolan.org/videolan/dav1d
+    BSD-2-Clause, Copyright (c) 2018-2024 VideoLAN and dav1d authors
+  - libvpx v1.17.0 (via karto-engine) — https://chromium.googlesource.com/webm/libvpx
+    BSD-3-Clause (with PATENTS grant), Copyright (c) 2010 The WebM Project authors
+  - stb_vorbis 1.22 (via karto-engine) — https://github.com/nothings/stb
+    MIT License / Public Domain, Copyright (c) 2017 Sean Barrett
+  - lzham_codec d379b1f (via karto-engine) — https://github.com/richgel999/lzham_codec
+    Public Domain, Richard Geldreich
+  - smol-v (via karto-engine) — https://github.com/aras-p/smol-v
+    Public Domain, Aras Pranckevicius (2016-2024)
+  - SPIRV-Cross 41c2648c core + MSL subset (via karto-engine) — https://github.com/KhronosGroup/SPIRV-Cross
+    Dual-licensed Apache-2.0 OR MIT (Khronos headers MIT), elected under MIT License for Karto;
+    Copyright 2015-2024 Arm Limited, The Brenwill Workshop Ltd., and The Khronos Group Inc.
+  - Vulkan-Headers 1.4.363 (via karto-engine) — https://github.com/KhronosGroup/Vulkan-Headers
+    Dual-licensed Apache-2.0 OR MIT, elected under MIT License for Karto;
+    Copyright 2015-2026 The Khronos Group Inc.
+
+Launcher UI
+  - Karto macOS & Windows launcher views are original MIT-licensed code written
+    for Karto (see Decision D-012; no S2Arm / Apache-2.0 launcher code is included).
+  - Manrope typeface — SIL Open Font License 1.1
+  - Tauri 2 — https://github.com/tauri-apps/tauri
+    MIT OR Apache-2.0 License, Copyright (c) Tauri Programme within The Commons Conservancy
+    Used for the Windows 11 x64 launcher shell (`windows/src-tauri/`).
+
+x86-64 engine family (Windows 11 x64)
+  - totk-pc-recomp — https://github.com/valentderah/totk-pc-recomp
+    MIT License, Copyright (c) 2026 Valiantsin Dzerakh
+  - mkw-recomp — https://github.com/adriadam10/mkw-recomp
+    MIT License, Copyright (c) 2026 Adrià
+  - dynarmic (via droidplay-core x64 host, Phase W2) — https://github.com/lioncash/dynarmic
+    0BSD License, Copyright (c) MerryMage and dynarmic contributors
+  - Boost C++ Libraries (header-only, build dependency of dynarmic) — https://github.com/boostorg/boost
+    Boost Software License 1.0 (BSL-1.0)
+  - llvm-mingw (build toolchain for Windows 11 x64 host) — https://github.com/mstorsjo/llvm-mingw
+    ISC License; LLVM / Clang under Apache-2.0 WITH LLVM-exception
+
+GPL / AGPL / unlicensed projects (e.g. nx2androidX/nx2arm, Hokkaido,
+dkb-pc-recomp, ssbu-recomp, smo-recomp, switch2-recomp, Switch2RECOMP,
+LASRecomp) are NOT included in this repository. Where supported at all, they
+are external programs the user obtains and runs separately.
+
+This project does not include or distribute any Nintendo games, firmware,
+cryptographic keys or proprietary SDK binaries. Builds produced by users
+contain game content and are for their own use only.

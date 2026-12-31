@@ -1,0 +1,106 @@
+name: Karto CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  repo-gate:
+    name: Repo Hygiene, Isolation & Docs Gate
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Run unified Karto repository gate
+        run: python3 -B tools/ci_check.py
+
+  macos-swift:
+    name: macOS SwiftPM Build & Tests
+    runs-on: macos-15
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Check Swift frontend presence
+        id: swift_check
+        run: |
+          if [ -f "frontend/Package.swift" ]; then
+            echo "present=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "present=false" >> "$GITHUB_OUTPUT"
+            echo "frontend/Package.swift not initialized yet (Design stage) — skipping Swift build."
+          fi
+
+      - name: Build and test macOS frontend (SwiftPM)
+        if: steps.swift_check.outputs.present == 'true'
+        run: |
+          swift build --package-path frontend
+          swift test --package-path frontend
+
+      - name: Test macOS installer and remount the compressed DMG
+        run: python3 -B -m unittest discover -s tools/tests -p test_package_macos_app.py -v
+
+  engine-patch-gate:
+    name: Engine Patch & Package Isolation Gate
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Check engine patch queue and golden tests (P0+)
+        run: |
+          if [ -f "tools/engine.py" ]; then
+            python3 -B tools/engine.py check
+            python3 -B tools/engine.py sync
+            python3 -B -m unittest discover -s tools/tests -v
+          else
+            echo "tools/engine.py not initialized yet (P0) — skipping engine patch check."
+          fi
+
+  windows-rust-core:
+    name: Cross-Platform Rust Core Tests (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Check Rust workspace presence
+        id: rust_check
+        shell: bash
+        run: |
+          if [ -f "windows/Cargo.toml" ]; then
+            echo "present=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "present=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Run karto-core and CLI tests
+        if: steps.rust_check.outputs.present == 'true'
+        shell: bash
+        run: |
+          cargo test --manifest-path windows/Cargo.toml -p karto-core -p karto-core-cli

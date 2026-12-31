@@ -1,0 +1,66 @@
+# macOS
+.DS_Store
+.AppleDouble
+.LSOverride
+
+# SwiftPM & Xcode
+.build/
+.swiftpm/
+DerivedData/
+*.xcodeproj/project.xcworkspace/
+*.xcodeproj/xcuserdata/
+build/
+dist/
+
+# Rust / Cargo / Tauri (Windows launcher)
+target/
+windows/target/
+windows/src-tauri/gen/
+w0-results/
+
+# Python caches & virtualenvs
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+
+# Engine & Toolchain Trees (managed by tools/engine.py & launcher)
+engine/
+engines/
+toolchains/
+
+# Game Assets, Extracted Modules, Keys, Saves & Outputs (NEVER commit)
+*.nsp
+*.nsz
+*.dnsp
+*.xci
+*.xcz
+*.nup
+*.nx
+*.nca
+*.nso
+*.nro
+*.nacp
+*.romfs
+*.img
+*.apk
+*.xapk
+*.ipa
+*.s2arm
+*.exe
+*.dll
+*.msi
+*.dmg
+*.pdb
+*.keys
+prod.keys
+title.keys
+*.p8
+*.p12
+*.keystore
+*.jks
+*_build/
+*-data/
+build-seeds/
+exports/
+saves/

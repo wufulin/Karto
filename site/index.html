@@ -1,0 +1,147 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#0b0e13">
+  <title>Karto — Your Switch games on more devices</title>
+  <meta name="description" content="Package your own Switch 1 and 2 games locally for macOS, Windows, Android and iOS. Move compatible saves between devices with Karto.">
+  <meta property="og:title" content="Karto — New screen. Same game.">
+  <meta property="og:description" content="An open-source desktop launcher for your own Switch games and saves.">
+  <meta property="og:image" content="https://wufulin.github.io/Karto/sky-kingdom.webp">
+  <link rel="icon" href="128x128.png">
+  <link rel="preload" href="Manrope-Variable.ttf" as="font" type="font/ttf" crossorigin>
+  <style>
+$stylesheet</style>
+  <script>
+    function localeFor(language) {
+      const tag = language.toLowerCase();
+      const base = tag.split('-')[0];
+      if (base === 'zh') return /-(hant|tw|hk|mo)\b/.test(tag) ? 'zh-TW' : 'zh-CN';
+      return ['en', 'ja', 'es', 'fr'].includes(base) ? base : null;
+    }
+    const requested = new URLSearchParams(location.search).get('lang');
+    document.documentElement.lang = localeFor(requested || '') || localeFor(navigator.language) || 'en';
+  </script>
+</head>
+<body>
+  <svg class="symbols" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+    <symbol id="out" viewBox="0 0 24 24"><path d="M5 19 19 5M6 5h13v13"/></symbol>
+    <symbol id="down" viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 16v3a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3"/></symbol>
+    <symbol id="mac" viewBox="0 0 24 24"><rect x="2" y="3" width="20" height="15" rx="2"/><path d="M2 14.5h20M12 18v3m-4 0h8"/></symbol>
+    <symbol id="pc" viewBox="0 0 24 24"><path fill="currentColor" stroke="none" d="M2 2h9.1v9.1H2zm10.9 0H22v9.1h-9.1zM2 12.9h9.1V22H2zm10.9 0H22V22h-9.1z"/></symbol>
+    <symbol id="phone" viewBox="0 0 24 24"><rect x="5.4" y="1.5" width="13.2" height="21" rx="3"/><path d="M10 4h4m-3.5 15.8h3"/></symbol>
+    <symbol id="android" viewBox="0 0 24 24">
+      <path d="m7.3 8-2-3.6M16.7 8l2-3.6"/>
+      <path fill="currentColor" fill-rule="evenodd" stroke="none" d="M.5 18a11.5 11.5 0 0 1 23 0ZM6 13.3a1.1 1.1 0 1 0 2.2 0 1.1 1.1 0 1 0-2.2 0m9.8 0a1.1 1.1 0 1 0 2.2 0 1.1 1.1 0 1 0-2.2 0"/>
+    </symbol>
+    <symbol id="star" viewBox="0 0 24 24"><path fill="currentColor" stroke="none" d="M12 0c1 9 2 10 12 12-10 1-11 3-12 12C11 15 10 13 0 12 10 10 11 9 12 0Z"/></symbol>
+    <symbol id="arrow" viewBox="0 0 24 24"><path d="M4 12h16m-7-7 7 7-7 7"/></symbol>
+  </svg>
+
+  <div class="page">
+    <header>
+      <div class="brand"><img width="38" height="38" src="128x128.png" alt="">Karto</div>
+      <nav>
+        <details id="language">
+          <summary>
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 5h12M8 2v3M4 8c1 3 4 6 7 7M12 5C11 11 7 15 3 17m9 4 5-12 5 12m-8-4h6"/></svg>
+            $name
+            <svg class="chevron" viewBox="0 0 16 16" aria-hidden="true"><path d="m3 6 5 5 5-5"/></svg>
+          </summary>
+          <div class="languages">$language_links</div>
+        </details>
+        <a class="star" aria-label="Star wufulin/Karto · GitHub" href="https://github.com/wufulin/Karto">
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M8.5 21.5v-3.2c0-1 .25-1.8 1-2.35-4.3-.55-6.8-2.25-6.8-6.55 0-1.6.55-3 1.65-4.1-.4-1-.35-2.35.1-3.6 1.3-.05 3.1.8 4.2 1.55a14 14 0 0 1 6.7 0c1.1-.75 2.9-1.6 4.2-1.55.45 1.25.5 2.6.1 3.6 1.1 1.1 1.65 2.5 1.65 4.1 0 4.3-2.5 6-6.8 6.55.75.55 1 1.35 1 2.35v3.2M8.5 19c-4 1.4-4-2.5-6.1-2.8"/>
+          </svg>
+          Star
+        </a>
+      </nav>
+    </header>
+
+    <main>
+      <section class="intro">
+        <h1>$headline<br>$second<em>$period</em></h1>
+        <p class="lead">$lead</p>
+        <div class="actions">
+          <a class="primary" id="get" href="https://github.com/wufulin/Karto/releases/latest" aria-haspopup="dialog">
+            <svg aria-hidden="true"><use href="#down"/></svg>
+            $download
+          </a>
+          <a class="guide" href="https://github.com/wufulin/Karto/blob/main/README.en.md">$guide <svg class="out" aria-hidden="true"><use href="#out"/></svg></a>
+        </div>
+        <ul class="platforms">
+          <li><svg aria-hidden="true"><use href="#mac"/></svg> macOS</li>
+          <li><svg aria-hidden="true"><use href="#pc"/></svg> Windows</li>
+          <li><svg aria-hidden="true"><use href="#android"/></svg> Android</li>
+          <li><svg aria-hidden="true"><use href="#phone"/></svg> iOS</li>
+        </ul>
+      </section>
+
+      <section class="gallery" aria-labelledby="gallery-title">
+        <h2 class="sr" id="gallery-title">$covers</h2>
+        <div class="deck" lang="en">
+          <button class="cart" data-art="sky" type="button" data-position="center" aria-pressed="true">
+            <img src="sky-kingdom.webp" alt="" draggable="false" fetchpriority="high">
+            <span class="lettering"><svg aria-hidden="true"><use href="#star"/></svg>Sky Kingdom</span>
+          </button>
+          <button class="cart" data-art="port" type="button" data-position="right" aria-pressed="false">
+            <img src="lantern-harbor.webp" alt="" draggable="false">
+            <span class="lettering"><svg aria-hidden="true"><use href="#star"/></svg>Lantern Harbor</span>
+          </button>
+          <button class="cart" data-art="race" type="button" data-position="left" aria-pressed="false">
+            <img src="coastal-drift.webp" alt="" draggable="false">
+            <span class="lettering"><svg aria-hidden="true"><use href="#star"/></svg>Coastal Drift</span>
+          </button>
+        </div>
+        <div class="controls">
+          <button type="button" id="prev">
+            <span class="sr">$previous</span>
+            <svg aria-hidden="true"><use href="#arrow"/></svg>
+          </button>
+          <div class="progress" aria-hidden="true"><i></i><i></i><i></i></div>
+          <span class="sr" id="current" aria-live="polite" aria-atomic="true"></span>
+          <button type="button" id="next">
+            <span class="sr">$next</span>
+            <svg aria-hidden="true"><use href="#arrow"/></svg>
+          </button>
+        </div>
+      </section>
+    </main>
+
+    <footer>
+      <div class="notice">
+        <p>BYOG · $personal</p>
+        <p>$independent</p>
+      </div>
+      <a href="https://github.com/wufulin/Karto/blob/main/LICENSE">
+        $license<svg class="out" aria-hidden="true"><use href="#out"/></svg>
+      </a>
+    </footer>
+  </div>
+
+  <dialog aria-labelledby="download-title">
+    <form method="dialog">
+      <button class="close"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg><span class="sr">$close</span></button>
+    </form>
+    <h2 id="download-title">$download</h2>
+    <a class="file" href="$mac">
+      <svg aria-hidden="true"><use href="#mac"/></svg>
+      <span>macOS 14+ <small>Apple Silicon · DMG $mac_note</small></span>
+      <svg aria-hidden="true"><use href="#down"/></svg>
+    </a>
+    <a class="file" href="$windows">
+      <svg aria-hidden="true"><use href="#pc"/></svg>
+      <span>Windows 11 <small>x64 · EXE</small></span>
+      <svg aria-hidden="true"><use href="#down"/></svg>
+    </a>
+    <div class="release">
+      <span>$tag</span>
+      <a class="more" href="https://github.com/wufulin/Karto/releases/tag/$tag">$release<svg class="out" aria-hidden="true"><use href="#out"/></svg></a>
+    </div>
+  </dialog>
+  <script>
+$script</script>
+</body>
+</html>

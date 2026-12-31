@@ -1,0 +1,89 @@
+From: Karto Contributors <noreply@karto.app>
+Subject: [PATCH] vk: fix SPIR-V 1.4 and built-in validation in mesh/meshemu/tgspill/wg32
+Upstream-Status: Pending [Karto]
+Reason: Phase E4 (GE4): Fix four spirv-val failures found during full offline mesh/meshemu validation: reuse existing LocalInvocationIndex/WorkgroupId built-ins in spv_mesh.py, emit Block+StorageBuffer for SPIR-V 1.4 in spv_meshemu.py, and append added StorageBuffer/Workgroup/Private globals to OpEntryPoint interface in spv_tgspill.h and spv_wg32.h.
+
+---
+diff --git a/dm/android/spv_tgspill.h b/dm/android/spv_tgspill.h
+index fbddf4b..394473b 100644
+--- a/dm/android/spv_tgspill.h
++++ b/dm/android/spv_tgspill.h
+@@ -168,13 +168,14 @@ static size_t spv_tgspill(const uint32_t *w, size_t n, uint32_t binding, uint32_
+         // dropped: the Workgroup arrays, their names and decorations
+         if (op == 59 && len >= 4 && w[i + 2] < t.bound && t.fl[w[i + 2]] == 1) { i += len; continue; }
+         if ((op == 5 || op == 6 || op == 71 || op == 72) && len >= 2 && w[i + 1] < t.bound && t.fl[w[i + 1]] == 1) { i += len; continue; }
+-        if (op == 15 && i == i_ep) {   // the entry point's interface takes the new Input built-ins, without the arrays (SPIR-V 1.4 lists every global)
++        if (op == 15 && i == i_ep) {   // the entry point's interface takes the new Input built-ins (and StorageBuffer/Private globals in SPIR-V 1.4+), without the arrays
+             size_t h = k; TGS_E(0);
+             uint32_t q0 = 3; while (q0 < len && (w[i + q0] >> 24)) q0++;   // past the name: its last word ends in a zero byte
+             q0++;
+             for (uint32_t q = 1; q < len; q++) { uint32_t x = w[i + q]; if (q >= q0 && x < t.bound && t.fl[x] == 1) continue; TGS_E(x); }
+             if (!vwid) TGS_E(nwid);
+             if (!vnwg) TGS_E(nnwg);
++            if (w[1] >= 0x00010400u) { TGS_E(spill); TGS_E(base); }
+             out[h] = (uint32_t)(k - h) << 16 | 15;
+             i += len; continue;
+         }
+diff --git a/dm/android/spv_wg32.h b/dm/android/spv_wg32.h
+index 4240643..c03117b 100644
+--- a/dm/android/spv_wg32.h
++++ b/dm/android/spv_wg32.h
+@@ -135,12 +135,15 @@ static size_t spv_wg32(const uint32_t *w, size_t n, uint32_t size, const uint8_t
+             if (li2) PUT(4u << 16 | 59, pIu, li2, 1u);
+             if (mused) { PUT(4u << 16 | 32, pPu, 6u, tu); PUT(4u << 16 | 32, pPv, 6u, tv4); for (int q = 0; q < 5; q++) if (mv[q]) PUT(4u << 16 | 59, pPv, mv[q], 6u); }
+         }
+-        if (op == 15 && len >= 3 && x[2] == E) {   // the entry point's interface gets the new inputs
+-            uint32_t add = (sgv ? 1 : 0) + (li2 ? 1 : 0);
++        if (op == 15 && len >= 3 && x[2] == E) {   // the entry point's interface gets the new inputs (and Workgroup/Private globals in SPIR-V 1.4+)
++            int v14 = w[1] >= 0x00010400u;
++            uint32_t add = (sgv ? 1u : 0u) + (li2 ? 1u : 0u) + (v14 ? 1u : 0u);
++            if (v14) for (int q = 0; q < 5; q++) if (mv[q]) add++;
+             if (k + len + add > cap) { full = 1; continue; }
+             o[k++] = (len + add) << 16 | 15; for (uint32_t q = 1; q < len; q++) o[k++] = x[q];
+             if (sgv) o[k++] = sgv;
+             if (li2) o[k++] = li2;
++            if (v14) { o[k++] = sh; for (int q = 0; q < 5; q++) if (mv[q]) o[k++] = mv[q]; }
+             continue;
+         }
+         if (op == 54 && len == 5 && x[2] == E) inentry = 1;
+diff --git a/dm/android/tools/spv_mesh.py b/dm/android/tools/spv_mesh.py
+index ab2f87f..5b9ff49 100644
+--- a/dm/android/tools/spv_mesh.py
++++ b/dm/android/tools/spv_mesh.py
+@@ -196,7 +196,10 @@ def wrap(data, info, lay, gl=False, max_groups=MAX_GROUPS):
+     void = m.type(OP_TYPEVOID); fty = m.type(OP_TYPEFUNCTION, void)
+     pwu = m.type(OP_TYPEPOINTER, SC_WORKGROUP, u)
+     v3u = m.type(OP_TYPEVECTOR, u, 3); v4f = m.type(OP_TYPEVECTOR, f, 4)
+-    lid_v = m.var(u, SC_INPUT, [DEC_BUILTIN, BI_LOCALINDEX]); wg_v = m.var(v3u, SC_INPUT, [DEC_BUILTIN, BI_WORKGROUPID])
++    def _builtin(bi, ty):
++        v = next((x[1] for x in ins if x[0] == OP_DECORATE and x[2] == DEC_BUILTIN and x[3] == bi), None)
++        return v if v is not None else m.var(ty, SC_INPUT, [DEC_BUILTIN, bi])
++    lid_v = _builtin(BI_LOCALINDEX, u); wg_v = _builtin(BI_WORKGROUPID, v3u)
+     thr, pay = info['threads'], info['payload'] + 3 >> 2
+     wg, inp, out, prim = lay[0] >> 2, lay[1] >> 2, lay[2] >> 2, lay[3]
+     task = kind == 'ts' or info.get('task')
+diff --git a/dm/android/tools/spv_meshemu.py b/dm/android/tools/spv_meshemu.py
+index 778839d..3c223fa 100644
+--- a/dm/android/tools/spv_meshemu.py
++++ b/dm/android/tools/spv_meshemu.py
+@@ -96,13 +96,16 @@ def facts(info, pack=1, direct=0):   # res.json mesh_emu: what the host sizes bu
+ 
+ 
+ def _buffer(m, binding, nonwritable=False):
+-    """A uint[] storage buffer of the emulation (Uniform + BufferBlock, as the translator declares its own) at MESH_SET, binding → (variable, Uniform uint pointer)"""
++    """A uint[] storage buffer of the emulation (StorageBuffer + Block for SPIR-V 1.4+, Uniform + BufferBlock otherwise) at MESH_SET, binding → (variable, pointer to uint)"""
+     u = m.type(OP_TYPEINT, 32, 0); rt = m.new(); st = m.new()
+     m.glob += [[OP_TYPERUNTIMEARRAY, rt, u], [OP_TYPESTRUCT, st, rt]]
+-    m.annot += [[OP_DECORATE, rt, DEC_ARRAYSTRIDE, 4], [OP_DECORATE, st, DEC_BUFFERBLOCK], [OP_MEMBERDECORATE, st, 0, DEC_OFFSET, 0]]
++    use_sb = m.hdr[1] >= sm.VERSION_1_4
++    sc = SC_STORAGEBUFFER if use_sb else SC_UNIFORM
++    dec = DEC_BLOCK if use_sb else DEC_BUFFERBLOCK
++    m.annot += [[OP_DECORATE, rt, DEC_ARRAYSTRIDE, 4], [OP_DECORATE, st, dec], [OP_MEMBERDECORATE, st, 0, DEC_OFFSET, 0]]
+     if nonwritable: m.annot.append([OP_MEMBERDECORATE, st, 0, DEC_NONWRITABLE])
+-    v = m.var(st, SC_UNIFORM, [DEC_DESCRIPTORSET, MESH_SET], [DEC_BINDING, binding])
+-    return v, m.type(OP_TYPEPOINTER, SC_UNIFORM, u)
++    v = m.var(st, sc, [DEC_DESCRIPTORSET, MESH_SET], [DEC_BINDING, binding])
++    return v, m.type(OP_TYPEPOINTER, sc, u)
+ 
+ 
+ def _builtin(m, ins, bi, ty):

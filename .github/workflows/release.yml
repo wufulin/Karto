@@ -1,0 +1,529 @@
+name: Karto Release
+
+on:
+  push:
+    branches:
+      - main
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      verify_macos:
+        description: "Verify signed and notarized macOS DMG only (no tag, Release or Pages)"
+        default: false
+        type: boolean
+      bump:
+        description: "SemVer bump mode (auto inspects commits; ignored when tag is set)"
+        required: false
+        default: auto
+        type: choice
+        options:
+          - auto
+          - patch
+          - minor
+          - major
+      tag:
+        description: "Optional explicit tag override (e.g. v0.8.0 or v1.0.0-rc.1)"
+        required: false
+        type: string
+      draft:
+        description: "Save as Draft Release instead of publishing immediately"
+        required: false
+        default: false
+        type: boolean
+
+concurrency:
+  group: karto-release
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  # ==========================================================================
+  # Stage 0: Compute SemVer Release Plan (Decision D-017)
+  # ==========================================================================
+
+  plan-release:
+    name: "Stage 0 · Plan SemVer Release"
+    runs-on: ubuntu-latest
+    outputs:
+      should_release: ${{ steps.plan.outputs.should_release }}
+      tag: ${{ steps.plan.outputs.tag }}
+      version: ${{ steps.plan.outputs.version }}
+      semver: ${{ steps.plan.outputs.semver }}
+      base_tag: ${{ steps.plan.outputs.base_tag }}
+      bump: ${{ steps.plan.outputs.bump }}
+      prerelease: ${{ steps.plan.outputs.prerelease }}
+      draft: ${{ steps.plan.outputs.draft }}
+      publish_pages: ${{ steps.plan.outputs.publish_pages }}
+      create_tag: ${{ steps.plan.outputs.create_tag }}
+      reason: ${{ steps.plan.outputs.reason }}
+    steps:
+      - name: Checkout full history and tags
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          fetch-tags: true
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Determine release tag from SemVer commit rules
+        id: plan
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          REF_TYPE: ${{ github.ref_type }}
+          REF_NAME: ${{ github.ref_name }}
+          INPUT_TAG: ${{ inputs.tag }}
+          VERIFY_MACOS: ${{ inputs.verify_macos }}
+          INPUT_BUMP: ${{ inputs.bump }}
+          INPUT_DRAFT: ${{ inputs.draft }}
+        run: |
+          set -euo pipefail
+          if [ "${EVENT_NAME}" = "push" ] && [ "${REF_TYPE}" = "tag" ]; then
+            PLAN_EVENT="tag"
+          elif [ "${EVENT_NAME}" = "workflow_dispatch" ]; then
+            PLAN_EVENT="workflow_dispatch"
+          else
+            PLAN_EVENT="push"
+          fi
+
+          if [ "${VERIFY_MACOS}" = "true" ]; then
+            INPUT_TAG="v0.0.0-signing.${GITHUB_RUN_ID}.${GITHUB_RUN_ATTEMPT}"
+          fi
+
+          python3 -B tools/release_version.py plan \
+            --event "${PLAN_EVENT}" \
+            --ref-name "${REF_NAME}" \
+            --tag "${INPUT_TAG}" \
+            --bump "${INPUT_BUMP:-auto}" \
+            --draft "${INPUT_DRAFT:-false}" \
+            --github-output "${GITHUB_OUTPUT}" \
+            --summary-out "${GITHUB_STEP_SUMMARY}"
+
+  # ==========================================================================
+  # Stage 1: All Five Mandatory Verification Gates (must pass before building)
+  # ==========================================================================
+
+  gate-repo:
+    name: "Gate 1/5 · Repo Hygiene, Isolation & Docs"
+    needs: [plan-release]
+    if: needs.plan-release.outputs.should_release == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Run unified Karto repository gate
+        run: python3 -B tools/ci_check.py
+
+  gate-engine-tests:
+    name: "Gates 2–3/5 · Engine Patch Queue & Tooling Tests"
+    needs: [plan-release]
+    if: needs.plan-release.outputs.should_release == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Verify pinned engine patches and run Python unit tests
+        run: |
+          python3 -B tools/engine.py check
+          python3 -B tools/engine.py sync
+          python3 -B -m unittest discover -s tools/tests -v
+
+  gate-macos-swift:
+    name: "Gate 4/5 · macOS SwiftPM Unit Tests"
+    needs: [plan-release]
+    if: needs.plan-release.outputs.should_release == 'true'
+    runs-on: macos-15
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Run macOS four-layer SwiftPM tests
+        run: swift test --package-path frontend
+
+  gate-windows-rust:
+    name: "Gate 5/5 · Windows Cross-Platform Rust Core Tests (${{ matrix.os }})"
+    needs: [plan-release]
+    if: needs.plan-release.outputs.should_release == 'true'
+    strategy:
+      fail-fast: true
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Run karto-core and CLI unit tests
+        shell: bash
+        run: cargo test --manifest-path windows/Cargo.toml -p karto-core -p karto-core-cli
+
+  # ==========================================================================
+  # Stage 2: Build Desktop Installers
+  # ==========================================================================
+
+  build-macos:
+    name: "Build macOS Installer (.dmg)"
+    needs: [plan-release, gate-repo, gate-engine-tests, gate-macos-swift, gate-windows-rust]
+    if: needs.plan-release.outputs.should_release == 'true'
+    runs-on: macos-15
+    timeout-minutes: 45
+    environment: macos-signing
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Build KartoApp release binary
+        run: swift build -c release --package-path frontend --product KartoApp
+
+      - name: Build and verify macOS installer
+        id: sign
+        env:
+          VERSION: ${{ needs.plan-release.outputs.version }}
+          REQUIRE_SIGNING: ${{ github.repository == 'wufulin/Karto' || inputs.verify_macos }}
+          DEVELOPER_ID_G2: ${{ vars.MACOS_DEVELOPER_ID_G2_BASE64 }}
+          CERT_P12_B64: ${{ secrets.MACOS_CERT_P12_BASE64 }}
+          CERT_PASS: ${{ secrets.MACOS_CERT_PASSWORD }}
+          SIGN_IDENTITY: ${{ secrets.MACOS_SIGN_IDENTITY }}
+          APPLE_API_KEY_P8_BASE64: ${{ secrets.APPLE_API_KEY_P8_BASE64 }}
+          APPLE_API_KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
+          APPLE_API_ISSUER_ID: ${{ secrets.APPLE_API_ISSUER_ID }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          APPLE_APP_PASSWORD: ${{ secrets.APPLE_APP_PASSWORD }}
+        run: |
+          set -euo pipefail
+          BIN_DIR="$(swift build -c release --package-path frontend --show-bin-path)"
+          PKG_ARGS=(
+            build
+            --version "${VERSION}"
+            --bin-dir "${BIN_DIR}"
+            --stage-dir dist/stage
+            --out-dir dist/out
+            --meta-out dist/meta/macos.json
+          )
+
+          if [[ "${REQUIRE_SIGNING}" = true ||
+                -n "${CERT_P12_B64}${CERT_PASS}${SIGN_IDENTITY}" ||
+                -n "${APPLE_API_KEY_P8_BASE64}${APPLE_API_KEY_ID}${APPLE_API_ISSUER_ID}" ||
+                -n "${APPLE_ID}${APPLE_TEAM_ID}${APPLE_APP_PASSWORD}" ]]; then
+            OLD_UMASK="$(umask)"
+            umask 077
+            : "${CERT_P12_B64:?Set MACOS_CERT_P12_BASE64 in macos-signing}"
+            : "${CERT_PASS:?Set MACOS_CERT_PASSWORD in macos-signing}"
+            KEYCHAIN_PATH="${RUNNER_TEMP}/karto-signing.keychain-db"
+            KEYCHAIN_PASS="$(openssl rand -base64 24)"
+            echo "::add-mask::${KEYCHAIN_PASS}"
+            CERT_PATH="${RUNNER_TEMP}/karto-cert.p12"
+
+            printf '%s' "${CERT_P12_B64}" | base64 --decode > "${CERT_PATH}"
+            security create-keychain -p "${KEYCHAIN_PASS}" "${KEYCHAIN_PATH}"
+            security set-keychain-settings -lut 21600 "${KEYCHAIN_PATH}"
+            security unlock-keychain -p "${KEYCHAIN_PASS}" "${KEYCHAIN_PATH}"
+            if [ -n "${DEVELOPER_ID_G2}" ]; then
+              printf '%s' "${DEVELOPER_ID_G2}" | base64 --decode > "${RUNNER_TEMP}/DeveloperIDG2CA.cer"
+              echo "f16cd3c54c7f83cea4bf1a3e6a0819c8aaa8e4a1528fd144715f350643d2df3a  ${RUNNER_TEMP}/DeveloperIDG2CA.cer" | shasum -a 256 -c -
+              security import "${RUNNER_TEMP}/DeveloperIDG2CA.cer" -k "${KEYCHAIN_PATH}"
+            fi
+            security import "${CERT_PATH}" -P "${CERT_PASS}" -T /usr/bin/codesign -f pkcs12 -k "${KEYCHAIN_PATH}"
+            rm -f "${CERT_PATH}"
+            unset CERT_P12_B64 CERT_PASS
+            security list-keychains -d user -s "${KEYCHAIN_PATH}"
+            security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "${KEYCHAIN_PASS}" "${KEYCHAIN_PATH}"
+
+            PKG_ARGS+=(--require-notarize --sign-identity "${SIGN_IDENTITY:-auto}" --keychain "${KEYCHAIN_PATH}")
+
+            if [ -n "${APPLE_API_KEY_P8_BASE64}" ]; then
+              : "${APPLE_API_KEY_ID:?Missing APPLE_API_KEY_ID}"
+              : "${APPLE_API_ISSUER_ID:?Missing APPLE_API_ISSUER_ID}"
+              API_KEY_PATH="${RUNNER_TEMP}/AuthKey_${APPLE_API_KEY_ID}.p8"
+              printf '%s' "${APPLE_API_KEY_P8_BASE64}" | base64 --decode > "${API_KEY_PATH}"
+              unset APPLE_API_KEY_P8_BASE64
+              export APPLE_API_KEY_PATH="${API_KEY_PATH}"
+            fi
+            umask "${OLD_UMASK}"
+          else
+            PKG_ARGS+=(--unsigned)
+          fi
+
+          python3 -B tools/package_macos_app.py "${PKG_ARGS[@]}"
+
+      - name: Clean up temporary macOS signing keychain & API key
+        if: always()
+        run: |
+          rm -f "${RUNNER_TEMP}/DeveloperIDG2CA.cer" "${RUNNER_TEMP}/karto-cert.p12" "${RUNNER_TEMP}"/AuthKey_*.p8
+          if [ -f "${RUNNER_TEMP}/karto-signing.keychain-db" ]; then
+            security delete-keychain "${RUNNER_TEMP}/karto-signing.keychain-db" || true
+          fi
+
+      - name: Upload macOS DMG installer artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: karto-macos-release
+          path: |
+            dist/out/*.dmg
+            dist/meta/macos.json
+          if-no-files-found: error
+
+  build-windows:
+    name: "Build Windows 11 x64 Installers (NSIS .exe & .msi)"
+    needs: [plan-release, gate-repo, gate-engine-tests, gate-macos-swift, gate-windows-rust]
+    if: needs.plan-release.outputs.should_release == 'true' && !inputs.verify_macos
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Enforce Windows x64 architecture (D-008)
+        shell: pwsh
+        run: |
+          if ($env:PROCESSOR_ARCHITECTURE -eq "ARM64" -or $env:PROCESSOR_ARCHITEW6432 -eq "ARM64") {
+            throw "Windows on Arm is unsupported per Decision D-008."
+          }
+
+      - name: Build Windows NSIS and MSI installers
+        shell: pwsh
+        env:
+          VERSION: ${{ needs.plan-release.outputs.version }}
+          CERT_PFX_B64: ${{ secrets.WINDOWS_CERT_PFX_BASE64 }}
+          KARTO_WIN_SIGN_PFX_PASSWORD: ${{ secrets.WINDOWS_CERT_PASSWORD }}
+        run: |
+          $signArgs = @("--unsigned")
+          if ($env:CERT_PFX_B64 -or $env:KARTO_WIN_SIGN_PFX_PASSWORD) {
+            if (-not ($env:CERT_PFX_B64 -and $env:KARTO_WIN_SIGN_PFX_PASSWORD)) {
+              throw "Incomplete Windows signing configuration. Set both PFX and password."
+            }
+            $pfxPath = Join-Path $env:RUNNER_TEMP "karto-win-cert.pfx"
+            [IO.File]::WriteAllBytes($pfxPath, [Convert]::FromBase64String($env:CERT_PFX_B64))
+            $env:CERT_PFX_B64 = $null
+            $signArgs = @("--pfx", $pfxPath)
+          }
+          python -B tools\package_windows_app.py build --version $env:VERSION @signArgs
+          if ($LASTEXITCODE -ne 0) { throw "Windows packaging failed." }
+
+      - name: Clean up temporary Windows signing certificate
+        if: always()
+        shell: pwsh
+        run: |
+          $pfxPath = Join-Path $env:RUNNER_TEMP "karto-win-cert.pfx"
+          if (Test-Path $pfxPath) { Remove-Item $pfxPath -Force }
+
+      - name: Upload Windows installer artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: karto-windows-release
+          path: |
+            dist/out/*.exe
+            dist/out/*.msi
+            dist/meta/windows.json
+          if-no-files-found: error
+
+  # ==========================================================================
+  # Stage 3: Tag, SBOM, SHA256, Publish GitHub Release & Refresh Pages
+  # ==========================================================================
+
+  publish-release:
+    name: "Tag, SBOM, SHA256 & Publish Release"
+    needs: [plan-release, build-macos, build-windows]
+    if: needs.plan-release.outputs.should_release == 'true' && !inputs.verify_macos
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      actions: write
+    steps:
+      - name: Checkout full history and tags
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          fetch-tags: true
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Download built macOS release artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: karto-macos-release
+          path: downloaded/macos
+
+      - name: Download built Windows release artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: karto-windows-release
+          path: downloaded/windows
+
+      - name: Collect & verify exact release installers and metadata
+        run: |
+          set -euo pipefail
+          mkdir -p release-assets release-meta
+          find downloaded -type f \( -name '*.dmg' -o -name '*.exe' -o -name '*.msi' \) -exec cp {} release-assets/ \;
+          find downloaded -type f -name '*.json' -exec cp {} release-meta/ \;
+          python3 -B - <<'PY'
+          import json
+          from pathlib import Path
+
+          mac = json.loads(Path("release-meta/macos.json").read_text(encoding="utf-8"))
+          win = json.loads(Path("release-meta/windows.json").read_text(encoding="utf-8"))
+          expected = {mac["artifact"], win["nsis"], win["msi"]}
+          actual = {p.name for p in Path("release-assets").iterdir() if p.is_file()}
+          if actual != expected:
+              raise SystemExit(f"Release asset mismatch: expected {sorted(expected)}, got {sorted(actual)}")
+          print("Verified exact release installers:", sorted(actual))
+          PY
+          ls -lh release-assets
+
+      - name: Generate SPDX 2.3 JSON SBOM & SHA256SUMS.txt
+        env:
+          VERSION: ${{ needs.plan-release.outputs.version }}
+          COMMIT_SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          SBOM_FILE="release-assets/Karto-${VERSION}-sbom.spdx.json"
+          python3 -B tools/generate_release_sbom.py sbom \
+            --version "${VERSION}" \
+            --commit "${COMMIT_SHA}" \
+            --repo-root . \
+            --artifacts-dir release-assets \
+            --out "${SBOM_FILE}"
+
+          (
+            cd release-assets
+            shopt -s nullglob
+            LC_ALL=C sha256sum *.dmg *.exe *.msi *.spdx.json > SHA256SUMS.txt
+          )
+          cat release-assets/SHA256SUMS.txt
+
+      - name: Render Release notes
+        env:
+          TAG: ${{ needs.plan-release.outputs.tag }}
+          VERSION: ${{ needs.plan-release.outputs.version }}
+          BASE_TAG: ${{ needs.plan-release.outputs.base_tag }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          python3 -B tools/release_version.py notes \
+            --tag "${TAG}" \
+            --version "${VERSION}" \
+            --base-tag "${BASE_TAG}" \
+            --repo "${REPO}" \
+            --macos-meta release-meta/macos.json \
+            --windows-meta release-meta/windows.json \
+            --out release-notes.md
+          cat release-notes.md
+
+      - name: Upload assembled release bundle as workflow artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: karto-release-${{ needs.plan-release.outputs.version }}
+          path: |
+            release-assets/*
+            release-notes.md
+
+      - name: Create and push annotated release tag (if not already pushed)
+        env:
+          TAG: ${{ needs.plan-release.outputs.tag }}
+          COMMIT_SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          git fetch --tags origin
+          if git rev-parse -q --verify "refs/tags/${TAG}" >/dev/null; then
+            TAG_TARGET="$(git rev-parse "${TAG}^{commit}")"
+            if [ "${TAG_TARGET}" != "${COMMIT_SHA}" ]; then
+              echo "::error::Tag ${TAG} already exists at ${TAG_TARGET}, refusing to move it to ${COMMIT_SHA}."
+              exit 1
+            fi
+            echo "Tag ${TAG} already points to ${COMMIT_SHA}; skipping tag creation."
+          else
+            git -c user.name="github-actions[bot]" \
+                -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
+                tag -a "${TAG}" -m "Karto ${TAG}" "${COMMIT_SHA}"
+            git push origin "refs/tags/${TAG}"
+            echo "Created and pushed annotated tag ${TAG} at ${COMMIT_SHA}."
+          fi
+
+      - name: Create or update GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.plan-release.outputs.tag }}
+          IS_DRAFT: ${{ needs.plan-release.outputs.draft }}
+          IS_PRERELEASE: ${{ needs.plan-release.outputs.prerelease }}
+        run: |
+          set -euo pipefail
+          if gh release view "${TAG}" >/dev/null 2>&1; then
+            gh release upload "${TAG}" release-assets/* --clobber
+            EDIT_ARGS=(
+              "${TAG}"
+              --title "Karto ${TAG}"
+              --notes-file release-notes.md
+            )
+            if [ "${IS_DRAFT}" = "true" ]; then
+              EDIT_ARGS+=(--draft)
+            else
+              EDIT_ARGS+=(--draft=false)
+            fi
+            if [ "${IS_PRERELEASE}" = "true" ]; then
+              EDIT_ARGS+=(--prerelease)
+            else
+              EDIT_ARGS+=(--prerelease=false)
+            fi
+            if [ "${IS_DRAFT}" != "true" ] && [ "${IS_PRERELEASE}" != "true" ]; then
+              EDIT_ARGS+=(--latest)
+            fi
+            gh release edit "${EDIT_ARGS[@]}"
+          else
+            CREATE_ARGS=(
+              "${TAG}"
+              release-assets/*
+              --verify-tag
+              --title "Karto ${TAG}"
+              --notes-file release-notes.md
+            )
+            if [ "${IS_DRAFT}" = "true" ]; then
+              CREATE_ARGS+=(--draft)
+            fi
+            if [ "${IS_PRERELEASE}" = "true" ]; then
+              CREATE_ARGS+=(--prerelease)
+            fi
+            if [ "${IS_DRAFT}" != "true" ] && [ "${IS_PRERELEASE}" != "true" ]; then
+              CREATE_ARGS+=(--latest)
+            fi
+            gh release create "${CREATE_ARGS[@]}"
+          fi
+
+      - name: Refresh GitHub Pages landing page with new stable release
+        if: needs.plan-release.outputs.publish_pages == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.plan-release.outputs.tag }}
+        run: |
+          set -euo pipefail
+          for attempt in 1 2 3 4 5; do
+            LATEST_TAG="$(gh api "repos/${GITHUB_REPOSITORY}/releases/latest" --jq '.tag_name' 2>/dev/null || true)"
+            if [ "${LATEST_TAG}" = "${TAG}" ]; then
+              echo "Verified /releases/latest == ${TAG}; dispatching pages.yml on main."
+              break
+            fi
+            echo "Waiting for /releases/latest to report ${TAG} (attempt ${attempt}/5, saw '${LATEST_TAG}')..."
+            sleep 3
+          done
+          gh workflow run pages.yml --ref main
