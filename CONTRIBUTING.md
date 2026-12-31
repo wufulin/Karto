@@ -161,7 +161,8 @@ cargo test --manifest-path windows/Cargo.toml -p karto-core -p karto-core-cli
      - 如需启用 CI 签名，须同时配置 `WINDOWS_CERT_PFX_BASE64` 和 `WINDOWS_CERT_PASSWORD`。仅配置一项或验签失败会中止构建。停用时同时移除两项，文件名不变。
 5. **打标、SBOM、正式发布与刷新官网**：
    - 自动扫描构建产物，拦截任何违禁资产并确认许可证文件随包附带；
-   - 运行 `tools/generate_release_sbom.py` 生成 SPDX 2.3 JSON SBOM 与 `SHA256SUMS.txt`；
+   - [核对安装包](tools/stage_release_installers.py)与构建元数据。稳定版保留带版本号的三个文件，另以 `Karto-macos-arm64.dmg` 和 `Karto-windows-x64-setup.exe` 发布相同的 DMG 与 EXE，供各语言 README 直接下载。预发布版只保留带版本号的文件；
+   - 运行 `tools/generate_release_sbom.py` 生成 SPDX 2.3 JSON SBOM，再生成 `SHA256SUMS.txt`。两份清单均覆盖固定名称的副本；
    - 推送 annotated tag `vX.Y.Z`、渲染 Release Notes（若 `CHANGELOG.md` 已有对应版本段落则直接采用，否则按 Conventional Commits 自动生成分类变更清单）并正式发布为 GitHub Release；
    - 稳定版发布后自动触发 `.github/workflows/pages.yml` 更新官网下载链接。
 6. **手动覆盖方式**：正式仓库的签名环境不接受直接推送的标签。请在 GitHub Actions 选择 `main` 手动运行 `Karto Release` 并指定 `bump`（`auto` / `patch` / `minor` / `major`）、自定义 `tag` 或 `draft: true`（仅草稿演练，不刷新官网）。

@@ -1,89 +1,148 @@
-<div align="center">
-
-# Karto
-
-**A pure open-source, non-commercial four-platform native packaging and save workbench**
-
-Turn Switch 1 / Switch 2 software legally dumped from your own hardware into local native packages for **macOS, iOS, Android, and Windows 11 x64**.
-
-<p>
-  <a href="README.md">简体中文</a> · <strong>English</strong> · <a href="https://wufulin.github.io/Karto/?lang=en">Website</a> · <a href="#download--get-started">Download</a> · <a href="CONTRIBUTING.md">Contributing</a> · <a href="CHANGELOG.md">Changelog</a> · <a href="SECURITY.md">Security &amp; Copyright</a>
-</p>
-
-<p>
-  <a href="https://github.com/wufulin/Karto/actions/workflows/ci.yml"><img src="https://github.com/wufulin/Karto/actions/workflows/ci.yml/badge.svg" alt="CI" /></a>
-  <a href="https://github.com/wufulin/Karto/releases"><img src="https://img.shields.io/github/v/release/wufulin/Karto?style=flat-square&color=3ddc84&label=Release" alt="Latest Release" /></a>
-  <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-f3efe6?style=flat-square" alt="MIT License" /></a>
-  <img src="https://img.shields.io/badge/Targets-macOS_·_iOS_·_Android_·_Windows_11_x64-60a5fa?style=flat-square" alt="Targets" />
-</p>
-
-</div>
-
-> [!IMPORTANT]
-> **Bring Your Own Game (BYOG) & Non-Commercial Notice**
-> - **Pure open-source & non-commercial:** Karto is an independent MIT-licensed personal project with no paid edition, no feature paywalls, and no paid early access (see [Decision D-014](docs/05-decision-log.md)).
-> - **No games, firmware, or keys:** This repository and its releases do not host, ship, link to, or assist in obtaining any copyrighted games, console firmware, decryption keys (`prod.keys`), or key-dumping tools. Use only files legally dumped from hardware you own.
-> - **Personal use only:** Locally generated `.app` / `.apk` / `.exe` packages contain your original program data. **They are strictly for your own personal use — never share or redistribute them.**
-> - **Trademark independence:** Karto is not affiliated with, endorsed by, or associated with **Nintendo** or any console manufacturer. All trademarks belong to their respective owners.
-
----
-
-## What It Is & Who It Is For
-
-Karto is an offline, zero-telemetry desktop workbench for developers and users who want to package and manage their own legitimately dumped software and saves across multiple personal devices:
-
-- **One local library, four target platforms:** Build **macOS `.app`**, **JDK-free standalone Android APKs** (16 KB aligned, APK v2 signed, `adb` install), **iOS 26+ shared shell** packages, and **Windows 11 x64 `.exe`** binaries locally.
-- **Two native launchers, one design source of truth:** macOS (four-layer SwiftPM app) and Windows 11 x64 (Tauri 2 + pure-Rust core; also builds Android APKs without a Mac or JDK) generate UI tokens from [design/tokens.json](design/tokens.json) with full keyboard and gamepad navigation.
-- **Strict brand & keystore isolation:** Uses dedicated `app.karto.*` identifiers and isolated local data roots, enforces Android signing-key backup before the first APK export ([D-004](docs/05-decision-log.md)), and protects active saves in `FreeSpaceView` storage cleanup.
-- **Cross-platform save interoperability:** Bidirectional portable ZIP save migration across macOS, Android, and Windows 11 with pre-restore preview and automatic `pre-restore` rollback snapshots.
-
----
-
-## Download & Get Started
-
-### 1. Download Prebuilt Launcher (Recommended)
-
-Download the launcher installer for your desktop OS from **[GitHub Releases](https://github.com/wufulin/Karto/releases)**:
-
-- **macOS (Apple Silicon, macOS 14+):** `Karto-<version>-macos-arm64*.dmg` (open and drag `Karto.app` to `Applications`)
-- **Windows 11 x64:** `Karto-<version>-windows-x64-setup.exe` (NSIS installer) or `Karto-<version>-windows-x64.msi` (requires built-in WebView2 Runtime; Windows on Arm is not supported)
-
-Each release ships **only the launcher binary** plus license files (`LICENSE`, `NOTICE`, `THIRD_PARTY_LICENSES.md`), accompanied by `SHA256SUMS.txt` and an SPDX 2.3 JSON SBOM. Verify downloads with:
-
-```bash
-shasum -a 256 -c SHA256SUMS.txt
-```
-
-### 2. Build from Source & Contribute
-
-For local development setup, syncing the pinned engine patch queue, running tests, and submitting pull requests, see **[CONTRIBUTING.md](CONTRIBUTING.md)**.
-
----
-
-## Architecture Overview
+<h1 align="center"><img src="windows/src-tauri/icons/128x128.png" width="46" align="absmiddle" alt=""> Karto</h1>
 
 <p align="center">
-  <img src="docs/images/architecture-en.jpg" alt="Karto Four-Platform Architecture" width="100%" />
+  <a href="README.md">简体中文</a> · <a href="README.zh-TW.md">繁體中文</a> · <strong>English</strong> · <a href="README.ja.md">日本語</a> · <a href="README.es.md">Español</a> · <a href="README.fr.md">Français</a>
 </p>
 
-See [docs/00-master-architecture.md](docs/00-master-architecture.md) (Chinese) for full architectural, data isolation, and license details.
+<p align="center">
+  <strong>New screen. Same game.</strong><br>
+  Build apps from your own Switch 1 or Switch 2 games and move saves between devices.
+</p>
+
+<p align="center">
+  <a href="https://github.com/wufulin/Karto/releases/latest/download/Karto-macos-arm64.dmg" title="Download the latest Karto release · macOS (.dmg)"><img src="docs/images/download-macos.svg" width="137" alt="Download the latest Karto release · macOS (.dmg)"></a>&nbsp;&nbsp;<a href="https://github.com/wufulin/Karto/releases/latest/download/Karto-windows-x64-setup.exe" title="Download the latest Karto release · Windows (.exe)"><img src="docs/images/download-windows.svg" width="148" alt="Download the latest Karto release · Windows (.exe)"></a><br>
+  <sub><a href="#install-karto">Get started</a> &nbsp;·&nbsp; <a href="https://github.com/wufulin/Karto/releases">All releases</a></sub>
+</p>
+
+<p align="center">
+  <sub>Use games you legally extracted from your own console. Builds are for personal use only. Do not share them.<br>
+  Karto is independent of Nintendo and all other console makers.</sub>
+</p>
+
+<p align="center">
+  <a href="docs/screenshots/welcome-en.jpg"><img src="docs/screenshots/welcome-en.jpg" width="960" alt="Karto at first launch with buttons to choose files or a folder"></a>
+</p>
+
+## Install Karto
+
+| Computer | Installation | Build for |
+| --- | --- | --- |
+| macOS 14+<br>Apple Silicon | Open the `.dmg` and drag Karto to Applications. | Mac, Android, iPhone, iPad |
+| Windows 11 x64<br>[WebView2](https://developer.microsoft.com/en-us/microsoft-edge/webview2/) | Run the `.exe` or get the `.msi` from [Releases](https://github.com/wufulin/Karto/releases/latest). | Windows, Android |
+
+You can organize your library right away. **To build games**, install [Git](https://git-scm.com/downloads/) and [Python 3.12+](https://www.python.org/downloads/) and get the [matching source code](https://github.com/wufulin/Karto/releases/latest). The engine downloads separately. Mac games built with the current default engine require **macOS 26.6+**.
+
+<details>
+<summary><strong>Set up the engine and tools on Mac</strong></summary>
+
+Download **Source code (zip)** and keep the extracted folder. Quit Karto. Open Terminal in the folder that contains `tools` and `patches`. Downloading the engine requires internet access.
+
+Run the first command and wait for `engine: ready` or `up to date`. Then run the second command to launch Karto.
+
+```bash
+python3 -B tools/engine.py sync
+open --env "KARTO_REPO_ROOT=$PWD" /Applications/Karto.app
+```
+
+- **For Mac, iPhone, and iPad**, install the full version of [Xcode](https://developer.apple.com/download/all/) with the Metal Toolchain. Use Xcode 27.2 on macOS 26.6+ and open Xcode once to finish setup. Some games require this exact Metal compiler version.
+- **For Android only**, you can skip full Xcode. Follow the prompts to install the NDK, CMake 3.22+, and Platform-Tools in the Android SDK.
+- Karto also checks for Python dependencies and the .NET 10 SDK. Follow the prompts to install missing components.
+
+For later builds, launch Karto with the second command from the same folder. If Karto cannot find the repository, check that your working directory contains `tools/engine.py`.
+
+</details>
+
+<details>
+<summary><strong>Set up the engine and tools on Windows</strong></summary>
+
+Download **Source code (zip)** and keep the extracted folder. Quit Karto. Open PowerShell in the folder that contains `tools` and `patches`. Downloading the engine requires internet access.
+
+In PowerShell, run `python -B tools/engine.py sync`. Wait for `engine: ready` or `up to date`, then prepare the tools for your target.
+
+- **Android** needs OpenSSL (included with [Git for Windows](https://git-scm.com/downloads/win)), the [.NET 10 SDK](https://dotnet.microsoft.com/download/dotnet/10.0), and the NDK, CMake 3.22+, Ninja, and Platform-Tools from the [Android SDK](https://developer.android.com/studio/projects/install-ndk).
+- **Windows** needs a GPU and driver supporting Vulkan 1.3, `vulkaninfo`, llvm-mingw (UCRT x64), dynarmic, CMake, Ninja, and `glslc`. The default engine also uses the Android build tools when processing original game files for the first time. You can leave your phone disconnected.
+
+Run these checks and install any missing Python dependencies and build tools. For Android only, run just the first check.
+
+```powershell
+python -B engine/scripts/build_android_from_nsp.py --check
+python -B engine/scripts/build_windows_x64_from_nsp.py --check
+```
+
+For each build session, start Karto from this folder with the following commands. Replace the example path with the **Target** shown in your Karto shortcut's properties.
+
+```powershell
+$env:KARTO_REPO_ROOT = (Get-Location).Path
+& "$env:LOCALAPPDATA\Karto\karto-win.exe"
+```
+
+</details>
+
+## Build your first game
+
+1. Drag a game file or an unpacked folder into Karto. It accepts NSP, XCI, NSZ, XCZ, and NUP. On Mac, review the title and cover, then click **Save**. Keep the original files.
+2. For Switch 1, import `prod.keys` when prompted. Skip this step for Switch 2 NUP files and unpacked folders.
+3. Select a game. Under **Export…**, choose only **This Mac** or **Windows 11 x64** to play on your computer.
+4. Click **Start Export** and install any missing tools. On Windows, click **Continue Export**. When the build finishes, click **Play**.
+
+<p align="center">
+  <a href="docs/screenshots/review-en.jpg"><img src="docs/screenshots/review-en.jpg" width="32%" alt="Check the title and cover, then click Save"></a>
+  <a href="docs/screenshots/home-en.jpg"><img src="docs/screenshots/home-en.jpg" width="32%" alt="Choose a game in the sample library and click Export"></a>
+  <a href="docs/screenshots/export-en.jpg"><img src="docs/screenshots/export-en.jpg" width="32%" alt="Select only This Mac and click Start Export"></a><br>
+  <sub>Sample library on macOS with demo data and built-in artwork. Click an image to enlarge.</sub>
+</p>
+
+“Verified Playable” means someone tested the game on that platform. “Profile Indexed” means only that a configuration exists.
+
+## Play on another device
+
+<details>
+<summary><strong>Install on Android 10+</strong> · Mac or Windows</summary>
+
+If you already have a desktop build, choose **… → Export…** to select another device.
+
+Use an ARM64 phone running Android 10 or later with Vulkan 1.1 and OpenGL ES 3.0 support.
+
+1. Select **Android Standalone APK** on Mac or **Android APK** on Windows. Connect the phone over USB, enable USB debugging, authorize the computer on your phone, and select **Install to Phone**.
+2. Click **Start Export**. For your first APK, generate or import a signing key and confirm your backup. Keep using the same key for updates.
+3. Confirm installation on the phone. To build without a connected phone, choose **Export Files Only**. If Karto also produces a `.romfs` file, keep it with the APK.
+
+Before uninstalling, export your save from the in-game pause menu and back it up on your computer.
+
+</details>
+
+<details>
+<summary><strong>Install on iPhone or iPad</strong> · iOS or iPadOS 26+ and a Mac</summary>
+
+If you already have a desktop build, choose **… → Export…** to select another device.
+
+Use iOS or iPadOS 26 or later. Your Mac needs Xcode with the iOS 26 SDK or later, XcodeGen, and an Apple Development signing certificate.
+
+1. Sign in under **Xcode → Settings → Accounts** and configure signing. Connect the device, trust the Mac, and enable **Settings → Privacy & Security → Developer Mode** on the device.
+2. In Karto, select **iPhone / iPad → Install to Device**. Choose the device and **Signing Team**, then click **Start Export**.
+3. Open Karto on your device and select a game. Multiple games share one app.
+
+</details>
+
+<details>
+<summary><strong>Move saves from Mac to Windows</strong> · .zip backup</summary>
+
+To move from a Mac to a Windows PC, save your progress and exit the game first.
+
+1. On Mac, select the game and choose **… → Save Center → Back Up To…** to create a backup. Copy the `.zip` to the PC.
+2. On Windows, select the same game and choose **… → Save Center → Import External .zip**. Check the game and files in the preview, then confirm the restore.
+
+<p align="center">
+  <a href="docs/screenshots/saves-en.jpg"><img src="docs/screenshots/saves-en.jpg" width="540" alt="Click Back Up To under Mac Saves"></a>
+</p>
+
+Karto automatically backs up the existing save before overwriting it. To roll back, open **Save Center** and select the pre-restore backup from the snapshot history.
+
+</details>
 
 ---
 
-## Documentation & Governance
-
-- [CONTRIBUTING.md](CONTRIBUTING.md) — Development setup, source builds, five mandatory CI gates, and release workflow
-- [CHANGELOG.md](CHANGELOG.md) — Release history
-- [SECURITY.md](SECURITY.md) — Private security disclosure and copyright / DMCA contact instructions
-- Technical specs (Chinese): [00 Architecture](docs/00-master-architecture.md) · [01 Android](docs/01-android-spec.md) · [02 UI Spec](docs/02-ui-ux-design-spec.md) · [03 Roadmap & Status](docs/03-implementation-plan.md) · [04 Windows](docs/04-windows-spec.md) · [05 Decisions](docs/05-decision-log.md) · [06 Windows W1](docs/06-windows-w1-design.md) · [07 Windows W2 x64](docs/07-windows-w2-x64-host-design.md) · [08 karto-engine Spec](docs/08-karto-engine-spec.md) · [09 Desktop Updates (planned)](docs/09-client-online-update-spec.md) · [Verified Reports & Benchmarks](docs/reviews/README.md)
-- Compliance & attribution: [NOTICE](NOTICE) · [THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md)
-
----
-
-## Acknowledgements
-
-[seedds/nxnative](https://github.com/seedds/nxnative) (MIT) · [enjoyerofslop/droidplay-core](https://github.com/enjoyerofslop/droidplay-core) (MIT) · [LNPANDY/NX2Apple](https://github.com/LNPANDY/NX2Apple) (MIT) · [lioncash/dynarmic](https://github.com/lioncash/dynarmic) (0BSD) · [Tauri](https://github.com/tauri-apps/tauri) (MIT / Apache-2.0) · [bylaws/libadrenotools](https://github.com/bylaws/libadrenotools) (BSD-2-Clause) & the Mesa Turnip community. Full list in [NOTICE](NOTICE) and [THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md).
-
-## License
-
-[MIT License](LICENSE) (all first-party Karto source files are pure MIT; see [Decisions D-012 & D-014](docs/05-decision-log.md)).
+<p align="center">
+  <sub>Karto is a non-commercial open-source project. It includes no games, firmware or keys.<br>
+  <a href="https://github.com/wufulin/Karto/issues/new/choose">Report an issue</a> · <a href="SECURITY.md">Report a security issue privately</a> · <a href="CONTRIBUTING.md">Contribute</a> · <a href="LICENSE">MIT</a> · <a href="NOTICE">Credits</a> · <a href="THIRD_PARTY_LICENSES.md">Third-party licenses</a></sub>
+</p>

@@ -183,7 +183,9 @@ flowchart TB
 | Switch2RECOMP | AGPL-3.0 | 不集成 |
 | LASRecomp、cruisn-blast-recomp、zeldaret/botw、OdysseyDecomp | 无许可证或 NOASSERTION | 不集成 |
 
-## 9. 对外网站
+## 9. README 下载与对外网站
+
+六种语言的 README 都使用 GitHub Releases 的 `releases/latest/download/<文件名>`。发布流程先核对带版本号的 DMG、EXE 和 MSI，再为稳定版的 DMG 和 EXE 各生成一份固定名称的副本。两份副本与原件一起纳入 SPDX 和 SHA-256 清单。预发布版不生成副本。只有 GitHub 将包含这两个文件的版本标为最新正式版后，直链才可用。若回退到缺少副本的旧版本，应同时将按钮改回[发行列表](https://github.com/wufulin/Karto/releases)。[客户端更新频道](09-client-online-update-spec.md)仍独立放行。
 
 [多语言落地页](https://wufulin.github.io/Karto/) 与客户端独立。构建时将[六种语言的文案](../site/locales.json)嵌入页面，默认匹配浏览器语言，未匹配时显示英文。页首切换语言后可直接分享当前链接。参数 `?lang=zh`、`zh-TW`、`en`、`ja`、`es`、`fr` 分别对应简体中文、繁體中文、英语、日语、西班牙语和法语。卡带使用仓库里的原创示例插画。网页不读取个人游戏库，也不提供游戏、固件、密钥或游戏构建产物。
 
