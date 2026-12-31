@@ -1,6 +1,6 @@
 # 08 · 自研引擎 `karto-engine` 架构与实施规范
 
-> **状态**：**Phase E1 / E3 / E4（闸门 GE1 / GE3 / GE4）已完成**；**Phase E0a / E0b / E2** 已完成 Find X10 + Mac 侧实现与实机验证，Windows 11 x64 已补测当前版《剑》，仍待历史版本、双作与跨端回归（详见 [03-implementation-plan.md](03-implementation-plan.md)）。当前主仓 [`.upstream-ref`](../.upstream-ref) 锁定 [`wufulin/karto-engine`](https://github.com/wufulin/karto-engine) 提交并附带 [patches/series](../patches/series) 中的 2 项 Android 热修补丁。决策见 [D-016](05-decision-log.md)。<br>
+> **状态**：**Phase E1 / E3 / E4（闸门 GE1 / GE3 / GE4）已完成**；**Phase E0a / E0b / E2** 已完成 Find X10 + Mac 侧实现与实机验证，Windows 11 x64 已补测当前版《剑》，仍待历史版本、双作与跨端回归（详见 [03-implementation-plan.md](03-implementation-plan.md)）。当前主仓 [`.upstream-ref`](../.upstream-ref) 锁定 [`wufulin/karto-engine`](https://github.com/wufulin/karto-engine) 提交，已包含两项 E4 Android 修复，[patches/series](../patches/series) 为空。决策见 [D-016](05-decision-log.md)。<br>
 > **两个目标**：① 降低 Android（Mali / 骁龙）的掉帧与发热；② 增加能玩的游戏数量（nxnative Profile 与 Switch 2）。  
 > **原则**：先剖析、后优化；Profile 收录数不等于可玩；所有帧率、耗时、电流、温度只写实测值。
 

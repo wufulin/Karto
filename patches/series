@@ -4,5 +4,3 @@
 # windows_x64/) have been natively committed to https://github.com/wufulin/karto-engine.
 # Keep this list empty during normal operation; use only for temporary emergency hotfixes
 # before landing in karto-engine.
-android/0001-mem-android-39bit-va-stepdown-for-switch2-and-monolith.patch
-android/0002-vk-fix-spirv-1-4-mesh-meshemu-tgspill-wg32-validation.patch
