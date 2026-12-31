@@ -14,4 +14,4 @@ If a temporary hotfix must be staged in `patches/<scope>/` (`brand`, `android`, 
 
 1. Every `.patch` file must include `Subject:`, `Upstream-Status:` (`Submitted` / `Pending` / `Inappropriate` / `Backport` / `Accepted`), and `Reason:` headers.
 2. Added `+` lines in patches must never introduce forbidden legacy identifiers or upstream user data directories (enforced by `python3 tools/ci_check.py`).
-3. Verify before committing: `python3 -B tools/engine.py check && python3 -B tools/ci_check.py`.
+3. A patch already included in the pin can leave Git HEAD unchanged. The queue check rejects these empty patches. Verify before committing with `python3 -B tools/engine.py check && python3 -B tools/ci_check.py`.

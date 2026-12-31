@@ -326,9 +326,14 @@ def apply_series(target_dir: Path, patches: list[PatchInfo]) -> tuple[list[Patch
     empty: list[PatchInfo] = []
     conflicts: list[tuple[PatchInfo, str]] = []
     for p in patches:
+        before = head(target_dir)
         r = git(*IDENT, "am", "--3way", "--keep-cr", str(p.path), cwd=target_dir, check=False)
         if r.returncode == 0:
-            applied.append(p)
+            # A three-way merge can succeed without a commit when the pin already includes the fix.
+            if head(target_dir) == before:
+                empty.append(p)
+            else:
+                applied.append(p)
             continue
         stderr = (r.stderr or "") + "\n" + (r.stdout or "")
         if "Patch is empty" in stderr or "No changes" in stderr:

@@ -255,6 +255,23 @@ class TestPatchedEngine(unittest.TestCase):
 
 
 class TestEngineStampParity(unittest.TestCase):
+    def test_already_integrated_hotfix_is_empty(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            ENG.git("init", "--quiet", cwd=root)
+            for version in ("base", "fixed"):
+                (root / "sample").write_text(version + "\n", encoding="utf-8")
+                ENG.git(*ENG.IDENT, "add", "sample", cwd=root)
+                ENG.git(*ENG.IDENT, "commit", "-m", version, cwd=root)
+            patch = ENG.git("format-patch", "-1", "--stdout", cwd=root, binary=True)
+            (root / "patches").mkdir()
+            (root / "patches/fix.patch").write_bytes(patch.stdout)
+            fix = ENG.parse_patch(root, "fix.patch")
+
+            ENG.git("checkout", "--detach", "HEAD^", cwd=root)
+            self.assertEqual(ENG.apply_series(root, [fix]), ([fix], [], []))
+            self.assertEqual(ENG.apply_series(root, [fix]), ([], [fix], []))
+
     def test_synced_engine_only_applies_queued_patches(self) -> None:
         if not ENG.read_stamp(ENGINE):
             self.skipTest("engine/ has not been synced by tools/engine.py")
