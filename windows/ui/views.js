@@ -551,6 +551,25 @@ export function renderModal(state) {
   const modal = state.modal;
   if (!modal) return "";
 
+  if (modal.kind === "runtime") {
+    const offer = modal.offer;
+    return `
+      <div class="modal-card">
+        <h3>${bi("Karto 运行时", "Karto runtime")}</h3>
+        <p class="modal-sub">${esc(state.snapshot?.engineSync?.summary || bi("尚未安装", "Not installed"))}</p>
+        ${offer ? `<p>${bi("运行时", "Runtime")} ${esc(offer.runtimeVersion)} · ${bi("目录", "Catalog")} ${esc(offer.catalogVersion)}</p>
+          <p class="modal-sub" style="overflow-wrap:anywhere">${esc(offer.engineId)}</p>` : ""}
+        ${modal.message ? `<p role="status">${esc(modal.message)}</p>` : ""}
+        <div class="modal-footer">
+          <button class="btn md" data-action="close-modal">${bi("关闭", "Close")}</button>
+          ${!modal.pending && state.snapshot?.runtimeRollback ? `<button class="btn md" data-action="runtime-rollback">${bi("回退", "Roll back")}</button>` : ""}
+          ${modal.pending ? "" : offer
+            ? `<button class="btn md primary" data-action="runtime-install">${bi("下载并启用", "Download and activate")}</button>`
+            : `<button class="btn md primary" data-action="runtime-check">${bi("检查运行时", "Check runtime")}</button>`}
+        </div>
+      </div>`;
+  }
+
   if (modal.kind === "preflight") {
     const items = modal.items || [];
     const allOk = items.every((i) => i.isReady);
@@ -571,6 +590,7 @@ export function renderModal(state) {
         </div>
         <div class="modal-footer">
           <button class="btn md" data-action="close-modal">${bi("返回修改", "Back")}</button>
+          ${items.some(i => i.id === "runtime") ? `<button class="btn md" data-action="runtime-check">${bi("下载或修复", "Download or repair")}</button>` : ""}
           <button class="btn md primary" data-action="confirm-preflight" ${allOk ? "" : "disabled"}>${bi("继续出包", "Continue Export")}</button>
         </div>
       </div>

@@ -46,7 +46,7 @@ pub fn keys() -> Keys {
 pub fn hash(bytes: &[u8]) -> String {
     format!("{:x}", Sha256::digest(bytes))
 }
-fn digest(s: &str) -> bool {
+pub(crate) fn digest(s: &str) -> bool {
     s.len() == 64
         && s.bytes()
             .all(|c| c.is_ascii_hexdigit() && !c.is_ascii_uppercase())
@@ -54,19 +54,19 @@ fn digest(s: &str) -> bool {
 fn json<T: DeserializeOwned>(v: &[u8]) -> Result<T> {
     serde_json::from_slice(v).map_err(|_| Invalid)
 }
-fn decode(s: &str) -> Result<Vec<u8>> {
+pub(crate) fn decode(s: &str) -> Result<Vec<u8>> {
     STANDARD.decode(s).map_err(|_| Invalid)
 }
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
-struct Envelope {
+pub(crate) struct Envelope {
     key_id: String,
     signature: String,
-    payload: Option<String>,
+    pub(crate) payload: Option<String>,
 }
 impl Envelope {
-    fn verify(&self, keys: &Keys, role: &str, raw: &[u8]) -> Result<()> {
+    pub(crate) fn verify(&self, keys: &Keys, role: &str, raw: &[u8]) -> Result<()> {
         let key = keys
             .get(role)
             .and_then(|k| k.get(&self.key_id))

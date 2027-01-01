@@ -5,14 +5,16 @@ import Foundation
 public final class ExportPipelineRunner: @unchecked Sendable {
     public let paths: KartoPaths
     public let repoRoot: URL
+    public let runtime: RuntimeSnapshot?
 
     private let lock = NSLock()
     private var activeProcess: Process?
     private var cancelled = false
 
-    public init(paths: KartoPaths, repoRoot: URL) {
+    public init(paths: KartoPaths, repoRoot: URL, runtime: RuntimeSnapshot? = nil) {
+        self.runtime = runtime
         self.paths = paths
-        self.repoRoot = repoRoot.standardizedFileURL
+        self.repoRoot = (runtime?.directory ?? repoRoot).standardizedFileURL
     }
 
     public func cancel() {
@@ -67,7 +69,10 @@ public final class ExportPipelineRunner: @unchecked Sendable {
             env["JAVA_HOME"] = jh
             extraPathParts.append(jh + "/bin")
         }
-        if let dexTpl = toolchain.dexTemplatePath {
+        if runtime != nil {
+            env["KARTO_DEX_TEMPLATE"] = repoRoot.appendingPathComponent("tools/dex_template/classes.dex").path
+            env["KARTO_SHELL_ICON"] = repoRoot.appendingPathComponent("frontend/Sources/KartoLauncher/Resources/Brand/KartoDockIcon.png").path
+        } else if let dexTpl = toolchain.dexTemplatePath {
             env["KARTO_DEX_TEMPLATE"] = dexTpl
         }
         if let ah = toolchain.androidHome {
@@ -91,14 +96,35 @@ public final class ExportPipelineRunner: @unchecked Sendable {
         return env
     }
 
-    /// Resolves the best build input path: reuses an existing `build-seeds/<TID>/` when valid,
-    /// otherwise uses the game's source directory.
-    public func resolvedInputDirectory(for request: ExportBuildRequest, fileManager: FileManager = .default) -> (url: URL, reusedSeed: Bool) {
-        if let seedDir = try? paths.buildSeedDirectory(for: request.titleID),
-           fileManager.fileExists(atPath: seedDir.appendingPathComponent("seed.json").path) {
-            return (seedDir, true)
-        }
-        return (request.sourceDirectory, false)
+    private func workDirectory(_ request: ExportBuildRequest, _ platform: PlatformTarget) -> URL {
+        let base = paths.root.appendingPathComponent("build-work/\(request.titleID)", isDirectory: true)
+        guard let runtime else { return base }
+        // The iOS shell library keeps an AOC reference after the session ends.
+        let key = runtime.seedRoot(paths: paths, request: request, platform: platform)?.lastPathComponent
+            ?? runtime.directory.lastPathComponent
+        return base.appendingPathComponent(key, isDirectory: true)
+    }
+
+    private func seeds(_ request: ExportBuildRequest, _ platform: PlatformTarget) -> URL {
+        guard let runtime else { return paths.buildSeedsDirectory }
+        return runtime.seedRoot(paths: paths, request: request, platform: platform)
+            ?? repoRoot.appendingPathComponent("scratch-seeds/\(platform.rawValue)")
+    }
+
+    public func resolvedInputDirectory(for request: ExportBuildRequest, platform: PlatformTarget = .macOS,
+                                       fileManager: FileManager = .default) -> (url: URL, reusedSeed: Bool) {
+        guard let tid = try? BrandConfig.normalizeTitleID(request.titleID) else { return (request.sourceDirectory, false) }
+        let seedDir = seeds(request, platform).appendingPathComponent(tid, isDirectory: true)
+        let manifest = seedDir.appendingPathComponent("seed.json")
+        if runtime == nil, fileManager.fileExists(atPath: manifest.path) { return (seedDir, true) }
+        guard let data = try? Data(contentsOf: manifest),
+              let value = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              value["schema"] as? Int == 1, value["title_id"] as? String == tid,
+              let ver = value["pkg_ver"] as? String, ver.range(of: "^v[0-9]+$", options: .regularExpression) != nil,
+              let versions = value["versions"] as? [String: Any], versions[ver] != nil,
+              fileManager.fileExists(atPath: seedDir.appendingPathComponent("extract/\(ver)/ExeFS/main").path),
+              fileManager.fileExists(atPath: seedDir.appendingPathComponent("extract/\(ver)/RomFS.img").path) else { return (request.sourceDirectory, false) }
+        return (seedDir, true)
     }
 
     public func commandForPlatform(
@@ -111,7 +137,7 @@ public final class ExportPipelineRunner: @unchecked Sendable {
             throw ExportPipelineError.missingPython
         }
         let engineRoot = repoRoot.appendingPathComponent(BrandConfig.engineDirectoryName, isDirectory: true)
-        let (inputDir, reusedSeed) = resolvedInputDirectory(for: request)
+        let (inputDir, reusedSeed) = resolvedInputDirectory(for: request, platform: platform)
         let safeGameName = sanitizeFilename(request.displayName)
 
         switch platform {
@@ -125,9 +151,7 @@ public final class ExportPipelineRunner: @unchecked Sendable {
             let script = engineRoot.appendingPathComponent("scripts/build_ipa_from_nsp.py").path
             let macDir = request.exportRootDirectory.appendingPathComponent("mac", isDirectory: true)
             let appOut = macDir.appendingPathComponent("\(safeGameName).app", isDirectory: true)
-            let workDir = paths.root
-                .appendingPathComponent("build-work", isDirectory: true)
-                .appendingPathComponent(request.titleID, isDirectory: true)
+            let workDir = workDirectory(request, platform)
             let bundleID = try BrandConfig.macGameBundleID(for: request.titleID)
             var args = [
                 script,
@@ -137,7 +161,7 @@ public final class ExportPipelineRunner: @unchecked Sendable {
                 "-o", appOut.path,
                 "--work-dir", workDir.path,
                 "--bundle-id", bundleID,
-                "--save-seed", paths.buildSeedsDirectory.path,
+                "--save-seed", seeds(request, platform).path,
                 "--progress", "json",
             ]
             if let programIndex = request.programIndex,
@@ -170,7 +194,7 @@ public final class ExportPipelineRunner: @unchecked Sendable {
                 "--game-apk",
                 "--title-id", request.targetTitleID,
                 "--out", androidDir.path,
-                "--save-seed", paths.buildSeedsDirectory.path,
+                "--save-seed", seeds(request, platform).path,
                 "--progress", "json",
             ]
             if request.requiresProdKeys && !reusedSeed {
@@ -198,16 +222,14 @@ public final class ExportPipelineRunner: @unchecked Sendable {
                     args.append(contentsOf: ["--serial", serial])
                 }
             }
-            if installOnlyRetry {
+            if runtime == nil && installOnlyRetry {
                 args.append("--keep-hosts")
             }
             return (python, args, androidDir, reusedSeed)
 
         case .iOS:
             let script = engineRoot.appendingPathComponent("scripts/build_ipa_from_nsp.py").path
-            let workDir = paths.root
-                .appendingPathComponent("build-work", isDirectory: true)
-                .appendingPathComponent(request.titleID, isDirectory: true)
+            let workDir = workDirectory(request, platform)
             let fwDir = paths.iosShellFrameworksDirectory
             let bundleID = try BrandConfig.iosGameBundleID(for: request.titleID)
             var args = [
@@ -217,7 +239,7 @@ public final class ExportPipelineRunner: @unchecked Sendable {
                 "--shell-framework", fwDir.path,
                 "--work-dir", workDir.path,
                 "--bundle-id", bundleID,
-                "--save-seed", paths.buildSeedsDirectory.path,
+                "--save-seed", seeds(request, platform).path,
                 "--progress", "json",
             ]
             if let programIndex = request.programIndex,
@@ -258,7 +280,8 @@ public final class ExportPipelineRunner: @unchecked Sendable {
             installOnlyRetry: installOnlyRetry
         )
         try FileManager.default.createDirectory(at: cmd.outputDirectory, withIntermediateDirectories: true)
-        let env = buildEnvironment(toolchain: toolchain)
+        var env = buildEnvironment(toolchain: toolchain)
+        env["KARTO_BUILD_SEEDS_DIR"] = seeds(request, platform).path
 
         if platform == .iOS {
             return try await runIOSShellBuild(
@@ -381,7 +404,7 @@ public final class ExportPipelineRunner: @unchecked Sendable {
         }
 
         let captured = CapturedPaths()
-        let canReuseFramework = installOnlyRetry
+        let canReuseFramework = runtime == nil && installOnlyRetry
             && fm.fileExists(atPath: expectedFramework.appendingPathComponent("game.manifest.json").path)
             && fm.fileExists(atPath: expectedMslCache.path)
 
@@ -409,7 +432,7 @@ public final class ExportPipelineRunner: @unchecked Sendable {
             }
         }
 
-        let seedDir = try? paths.buildSeedDirectory(for: tid)
+        let seedDir: URL? = seeds(request, .iOS).appendingPathComponent(tid)
         let seedPkgVer: String? = seedDir.flatMap { dir in
             guard let data = try? Data(contentsOf: dir.appendingPathComponent("seed.json")),
                   let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
@@ -436,7 +459,7 @@ public final class ExportPipelineRunner: @unchecked Sendable {
         guard let python = toolchain.pythonPath else {
             throw ExportPipelineError.missingPython
         }
-        let installer = IOSShellInstall(paths: paths, repoRoot: repoRoot)
+        let installer = IOSShellInstall(paths: paths, repoRoot: repoRoot, workspace: runtime?.directory)
         let outcome = try await installer.installOrExport(
             request: request,
             sourceRomfs: sourceRomfs,

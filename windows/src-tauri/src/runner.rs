@@ -115,6 +115,7 @@ impl ActiveBuildController {
         session_id: String,
         title_id: String,
         plans: Vec<PlannedCommand>,
+        workspace: crate::runtime::Workspace,
     ) -> Result<(), String> {
         let active_pid = Arc::clone(&self.active_pid);
         let cancelled = Arc::clone(&self.cancelled);
@@ -122,6 +123,7 @@ impl ActiveBuildController {
         std::thread::Builder::new()
             .spawn(move || {
                 let _guard = guard;
+                let _workspace = workspace;
                 for plan in plans {
                     if cancelled.load(Ordering::SeqCst) {
                         let _ = app.emit(
@@ -269,6 +271,9 @@ fn run_single_plan(
 
     match status {
         Ok(s) if s.success() => {
+            if let Err(err) = crate::runtime::record(plan, title_id) {
+                eprintln!("Karto runtime record: {err}");
+            }
             let _ = app.emit(
                 BUILD_EVENT_CHANNEL,
                 BuildStreamEvent::Completed {

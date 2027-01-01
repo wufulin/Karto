@@ -4,6 +4,7 @@
 mod commands;
 mod coordinator;
 mod runner;
+mod runtime;
 mod updates;
 
 use commands::AppState;
@@ -15,10 +16,15 @@ fn main() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
-        .manage(AppState::discover())
+        .setup(|app| {
+            use tauri::Manager;
+            app.manage(AppState::discover(app.package_info().version.to_string()));
+            Ok(())
+        })
         .manage(updates::Updates::default())
         .invoke_handler(tauri::generate_handler![
             commands::get_app_snapshot,
+            runtime::runtime_update,
             updates::desktop_update,
             updates::cancel_update,
             commands::set_ui_language,

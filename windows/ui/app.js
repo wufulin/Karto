@@ -26,6 +26,7 @@ import {
   previewSaveArchive,
   probeAdbDevices,
   probeHostAndToolchains,
+  runtimeUpdate,
   pullPhoneSaves,
   pushSaveToPhone,
   recordExportCompletion,
@@ -643,6 +644,33 @@ document.addEventListener("click", async (ev) => {
 
   try {
     switch (action) {
+      case "runtime-open":
+        state.modal = { kind: "runtime" };
+        render();
+        break;
+      case "runtime-check":
+      case "runtime-install":
+      case "runtime-rollback": {
+        if (state.modal?.pending) break;
+        const id = state.modal?.offer?.id;
+        const modal = { kind: "runtime", pending: true, message: bi("正在验证运行时…", "Verifying runtime…") };
+        state.modal = modal;
+        render();
+        try {
+          const offer = await runtimeUpdate(action.slice(8), id);
+          if (!offer) {
+            state.snapshot = await getAppSnapshot();
+            showToast(state.snapshot.runtimeRebuild
+              ? bi("重新出包可使用已切换的引擎", "Export again to use the selected engine")
+              : bi("已切换运行时", "Runtime switched"));
+          }
+          if (state.modal === modal) state.modal = offer ? { kind: "runtime", offer } : null;
+        } catch (err) {
+          if (state.modal === modal) state.modal = { kind: "runtime", message: String(err?.message || err) };
+        }
+        render();
+        break;
+      }
       case "check-updates":
         state.langPopoverOpen = state.devicePopoverOpen = state.moreMenuOpen = false;
         render();

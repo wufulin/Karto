@@ -1,13 +1,12 @@
 //! Toolchain discovery for Karto Phase W2 (`droidplay-x64` Windows 11 x64 host):
 //! `llvm-mingw` (Clang UCRT x86_64), `dynarmic` (0BSD), CMake/Ninja, and `glslc`.
 
-use crate::engine_layout;
 use crate::i18n::{t, tf};
 use crate::paths::KartoPaths;
 use crate::toolchain::{
     which_binary, ResolvedWindowsToolchains, ToolchainComponentStatus, WindowsToolchainFixKind,
 };
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 /// Discovers `llvm-mingw` root containing `bin/x86_64-w64-mingw32-clang(.exe)`.
 pub fn find_llvm_mingw_dir(paths: &KartoPaths) -> Option<PathBuf> {
@@ -158,12 +157,12 @@ pub fn find_glslc_binary(paths: &KartoPaths) -> Option<PathBuf> {
 /// Appends the `droidplay-x64` toolchain status entries and populates `resolved`.
 pub fn append_droidplay_x64_components(
     paths: &KartoPaths,
-    repo_root: Option<&Path>,
+    source: &crate::runtime::BuildSource,
     components: &mut Vec<ToolchainComponentStatus>,
     resolved: &mut ResolvedWindowsToolchains,
 ) {
-    if let Some(root) = repo_root {
-        let state = engine_layout::inspect(root);
+    if let Some(root) = source.root() {
+        let state = source.inspect().expect("resolved build source");
         let has_win_x64 = root
             .join("engine")
             .join("dm")

@@ -185,7 +185,14 @@ public struct CompatibilityCatalogSummary: Codable, Equatable, Sendable {
 
 /// Offline per-platform compatibility catalog backed by `design/profiles_index.json`.
 public final class CompatibilityCatalog: Sendable {
-    public static let shared: CompatibilityCatalog = loadBundled()
+    private static let bundled = loadBundled()
+    private static let lock = NSLock()
+    private nonisolated(unsafe) static var installed: CompatibilityCatalog?
+    public static var shared: CompatibilityCatalog { lock.withLock { installed ?? bundled } }
+
+    public static func select(_ catalog: CompatibilityCatalog?) {
+        lock.withLock { installed = catalog }
+    }
 
     public let summary: CompatibilityCatalogSummary
     public let labels: [String: String]

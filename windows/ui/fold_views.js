@@ -136,6 +136,7 @@ export function renderFoldTopBar(state, esc, renderDevicePopover, renderLanguage
     ` : ""}
     <div class="spacer"></div>
     <div class="topbar-trailing">
+      ${state.snapshot?.runtimeEnabled ? `<button class="btn sm" data-action="runtime-open">${bi("运行时", "Runtime")}</button>` : ""}
       <button class="fold-icon-btn" data-action="check-updates" title="${esc(bi("检查更新…", "Check for Updates…"))}" aria-label="${esc(bi("检查更新", "Check for Updates"))}">
         ${SVG.refresh}
       </button>

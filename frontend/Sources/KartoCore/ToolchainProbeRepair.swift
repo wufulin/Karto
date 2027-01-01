@@ -226,8 +226,8 @@ extension ToolchainProbe {
 
         switch kind {
         case .syncEngine:
-            guard let root = repoRoot else {
-                return CommandResult(exitCode: 1, stdout: "", stderr: L("未找到 Karto 仓库根目录", "Karto repository root not found"))
+            guard runtime == nil, let root = repoRoot else {
+                return CommandResult(exitCode: 1, stdout: "", stderr: L("请在 Karto 菜单检查运行时", "Check the runtime in the Karto menu"))
             }
             let script = root.appendingPathComponent("tools/engine.py").path
             return await runner.run(

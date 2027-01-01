@@ -182,6 +182,7 @@ public struct ToolchainReport: Equatable, Sendable {
 public struct ToolchainProbe: Sendable {
     public let paths: KartoPaths
     public let repoRoot: URL?
+    public let runtime: RuntimeSnapshot?
     public let runner: any CommandRunning
     public let fetcher: any ToolchainNetworkFetching
     public let architecture: MacHostArchitecture
@@ -191,6 +192,7 @@ public struct ToolchainProbe: Sendable {
     public init(
         paths: KartoPaths = .resolved(),
         repoRoot: URL? = nil,
+        runtime: RuntimeSnapshot? = nil,
         runner: any CommandRunning = SystemCommandRunner(),
         fetcher: any ToolchainNetworkFetching = URLSessionToolchainFetcher(),
         architecture: MacHostArchitecture = .current,
@@ -198,7 +200,8 @@ public struct ToolchainProbe: Sendable {
         xcodeAppPaths: [String]? = nil
     ) {
         self.paths = paths
-        self.repoRoot = repoRoot
+        self.runtime = runtime
+        self.repoRoot = runtime?.directory ?? repoRoot
         self.runner = runner
         self.fetcher = fetcher
         self.architecture = architecture
@@ -218,7 +221,7 @@ public struct ToolchainProbe: Sendable {
 
         // 1. Pinned engine tree
         if let root = repoRoot {
-            let state = EngineLayout.inspect(repoRoot: root)
+            let state = runtime?.syncState ?? EngineLayout.inspect(repoRoot: root)
             items.append(ToolchainComponentStatus(
                 name: L("karto-engine 引擎", "karto-engine"),
                 isReady: state.isReady,
@@ -230,7 +233,7 @@ public struct ToolchainProbe: Sendable {
             items.append(ToolchainComponentStatus(
                 name: L("karto-engine 引擎", "karto-engine"),
                 isReady: false,
-                detail: L("未找到 Karto 引擎仓库路径", "Karto engine repository path not found"),
+                detail: L("请下载或修复 Karto 运行时", "Download or repair the Karto runtime"),
                 fixKind: .syncEngine
             ))
         }
@@ -238,7 +241,7 @@ public struct ToolchainProbe: Sendable {
         // 2. Python 3.12+ isolated venv (lz4, capstone, fontTools, zbic, <3.14 backports.zstd, optional nsz)
         let pythonPath = await findBestPython(fm: fm)
         let pythonStatus = await checkPythonDeps(pythonPath: pythonPath, needsNsz: needsNszDecompressor)
-        items.append(pythonStatus)
+        items.insert(pythonStatus, at: repoRoot == nil && pythonPath == nil ? 0 : items.count)
 
         // 3. .NET SDK 10 (required by nx_extract and dmsh_xlate)
         let dotnetPath = findDotnet10(fm: fm, env: env)
@@ -381,7 +384,7 @@ public struct ToolchainProbe: Sendable {
         var candidates: [String] = []
         if includeVenv {
             candidates.append(paths.toolchainsDirectory.appendingPathComponent("venv/bin/python").path)
-            if let root = repoRoot {
+            if runtime == nil, let root = repoRoot {
                 candidates.append(root.appendingPathComponent(".venv/bin/python").path)
             }
         }
@@ -418,7 +421,7 @@ public struct ToolchainProbe: Sendable {
         return (major, minor)
     }
 
-    private func findBestPython(fm: FileManager) async -> String? {
+    public func findBestPython(fm: FileManager) async -> String? {
         let existing = pythonCandidates(includeVenv: true).filter { fm.isExecutableFile(atPath: $0) }
         for path in existing {
             if let ver = await pythonVersion(at: path), ver.major > 3 || (ver.major == 3 && ver.minor >= 12) {
@@ -535,7 +538,7 @@ public struct ToolchainProbe: Sendable {
 
     public func findDexTemplate(fm: FileManager = .default, env: [String: String] = ProcessInfo.processInfo.environment) -> String? {
         var candidates: [String] = []
-        if let override = env["KARTO_DEX_TEMPLATE"]?.trimmingCharacters(in: .whitespacesAndNewlines), !override.isEmpty {
+        if runtime == nil, let override = env["KARTO_DEX_TEMPLATE"]?.trimmingCharacters(in: .whitespacesAndNewlines), !override.isEmpty {
             candidates.append(override)
         }
         if let root = repoRoot {

@@ -7,7 +7,7 @@ use karto_core::brand::{self, BrandSummary, PlatformTarget};
 use karto_core::catalog::{self, GameCatalogEntry};
 use karto_core::classifier::{self, SwitchGeneration};
 use karto_core::compat::{self, CompatibilitySummary, GameCompatibilityMatrix};
-use karto_core::engine_layout::{self, EngineSyncState};
+use karto_core::engine_layout::EngineSyncState;
 use karto_core::i18n::{self, t, tf, UiLanguage};
 use karto_core::keystore::{self, KartoPreferences, KeystoreBackupStatus};
 use karto_core::paths::KartoPaths;
@@ -33,12 +33,12 @@ use tauri::{AppHandle, State};
 
 pub struct AppState {
     pub paths: KartoPaths,
-    pub repo_root: Option<PathBuf>,
+    pub runtime: crate::runtime::RuntimeHost,
     pub runner: ActiveBuildController,
 }
 
 impl AppState {
-    pub fn discover() -> Self {
+    pub fn discover(version: String) -> Self {
         let paths = KartoPaths::resolved();
         let _ = paths.ensure_base_dirs();
         let prefs = keystore::load_preferences(&paths);
@@ -46,32 +46,13 @@ impl AppState {
             .or(prefs.ui_language)
             .unwrap_or(UiLanguage::System);
         i18n::set_language(initial_pref, None);
-        let repo_root = find_repo_root();
+        let runtime = crate::runtime::RuntimeHost::load(&paths, version);
         Self {
             paths,
-            repo_root,
+            runtime,
             runner: ActiveBuildController::default(),
         }
     }
-}
-
-fn find_repo_root() -> Option<PathBuf> {
-    if let Ok(env_root) = std::env::var("KARTO_REPO_ROOT") {
-        let p = PathBuf::from(env_root);
-        if p.join(".upstream-ref").is_file() {
-            return Some(p);
-        }
-    }
-    let mut cur = std::env::current_dir().ok()?;
-    for _ in 0..5 {
-        if cur.join(".upstream-ref").is_file() {
-            return Some(cur);
-        }
-        if !cur.pop() {
-            break;
-        }
-    }
-    None
 }
 
 #[derive(Debug, Serialize)]
@@ -87,6 +68,9 @@ pub struct AppSnapshot {
     pub prod_keys_exists: bool,
     pub prod_keys: Option<ProdKeysValidationResult>,
     pub engine_sync: Option<EngineSyncState>,
+    pub runtime_enabled: bool,
+    pub runtime_rollback: bool,
+    pub runtime_rebuild: bool,
     pub compatibility_summary: CompatibilitySummary,
     pub catalog: Vec<GameCatalogEntry>,
     pub usb_guides: Vec<UsbDebuggingBrandGuide>,
@@ -156,18 +140,15 @@ fn build_app_snapshot(state: &AppState) -> AppSnapshot {
     } else {
         None
     };
-    let engine_sync = state
-        .repo_root
-        .as_deref()
-        .map(engine_layout::inspect);
+    let source = state.runtime.source();
+    let engine_sync = source.inspect();
+    let (runtime_enabled, runtime_rollback, runtime_rebuild) = state.runtime.status(&state.paths);
 
     AppSnapshot {
         brand: brand::summary(),
         data_root: state.paths.root.to_string_lossy().to_string(),
         exports_root: state.paths.exports_dir().to_string_lossy().to_string(),
-        repo_root: state
-            .repo_root
-            .as_ref()
+        repo_root: source.root()
             .map(|p| p.to_string_lossy().to_string()),
         host: toolchain::current_host_architecture(),
         preferences: keystore::load_preferences(&state.paths),
@@ -175,6 +156,7 @@ fn build_app_snapshot(state: &AppState) -> AppSnapshot {
         prod_keys_exists,
         prod_keys,
         engine_sync,
+        runtime_enabled, runtime_rollback, runtime_rebuild,
         compatibility_summary: compat::summary(),
         catalog: catalog::load_catalog(&state.paths),
         usb_guides: adb::usb_debugging_guides(),
@@ -192,9 +174,9 @@ pub fn probe_host_and_toolchains(
     for_android: bool,
     windows_engine: Option<WindowsEngineOption>,
 ) -> ToolchainReport {
-    toolchain::probe_toolchains(
+    toolchain::probe_source(
         &state.paths,
-        state.repo_root.as_deref(),
+        &state.runtime.source(),
         for_windows,
         for_android,
         windows_engine,
@@ -307,15 +289,12 @@ pub fn plan_export(
     has_compressed_container: bool,
     game_has_android_build: bool,
 ) -> Result<ExportPlanSummary, String> {
-    let repo = state
-        .repo_root
-        .as_deref()
-        .unwrap_or_else(|| Path::new("."));
+    let source = state.runtime.source();
     let for_win = request.platforms.contains(&PlatformTarget::WindowsX64);
     let for_and = request.platforms.contains(&PlatformTarget::Android);
-    let tc = toolchain::probe_toolchains(
+    let tc = toolchain::probe_source(
         &state.paths,
-        state.repo_root.as_deref(),
+        &source,
         for_win,
         for_and,
         request.windows_engine,
@@ -324,7 +303,7 @@ pub fn plan_export(
     let mut plans = Vec::new();
     for plat in &request.platforms {
         let planned =
-            windows_engines::build_command_plan(*plat, &request, &state.paths, repo, &tc.resolved)
+            windows_engines::plan_from_source(*plat, &request, &state.paths, &source, &tc.resolved)
                 .map_err(|e| e.to_string())?;
         plans.push(planned);
     }
@@ -342,10 +321,7 @@ pub fn plan_export(
             game_has_android_build,
         )
     });
-    let has_seed = state
-        .paths
-        .build_seed_dir(&request.title_id)
-        .is_ok_and(|d| d.join("seed.json").is_file());
+    let has_seed = plans.iter().all(|p| p.reused_seed);
     let estimated_disk_bytes = toolchain::estimated_required_disk_bytes(
         source_bytes,
         has_compressed_container,
@@ -402,15 +378,13 @@ pub fn start_export_session(
             "Before your first Android export, generate or import a signing key and confirm its backup (D-004).",
         ).into());
     }
-    let repo = state
-        .repo_root
-        .as_deref()
-        .unwrap_or_else(|| Path::new("."));
+    let workspace = state.runtime.workspace(&state.paths)?;
+    let source = &workspace.0;
     let for_win = request.platforms.contains(&PlatformTarget::WindowsX64);
     let for_and = request.platforms.contains(&PlatformTarget::Android);
-    let tc = toolchain::probe_toolchains(
+    let tc = toolchain::probe_source(
         &state.paths,
-        state.repo_root.as_deref(),
+        source,
         for_win,
         for_and,
         request.windows_engine,
@@ -419,7 +393,7 @@ pub fn start_export_session(
     let mut plans = Vec::new();
     for plat in &request.platforms {
         plans.push(
-            windows_engines::build_command_plan(*plat, &request, &state.paths, repo, &tc.resolved)
+            windows_engines::plan_from_source(*plat, &request, &state.paths, source, &tc.resolved)
                 .map_err(|e| e.to_string())?,
         );
     }
@@ -434,7 +408,7 @@ pub fn start_export_session(
         });
     state
         .runner
-        .spawn_planned_queue(guard, app, sid, request.title_id.clone(), plans.clone())?;
+        .spawn_planned_queue(guard, app, sid, request.title_id.clone(), plans.clone(), workspace)?;
     Ok(plans)
 }
 
