@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import argparse
+import base64
 import datetime as dt
 import hashlib
 import json
@@ -84,6 +85,18 @@ def prepare(base, host, catalog_version, evidence):
     return identity
 
 
+def public_bytes(role, encoded):
+    raw = base64.b64decode(encoded, validate=True)
+    if role == "tauri":
+        lines = raw.splitlines()
+        if len(lines) < 2:
+            raise ValueError("Invalid Tauri public key")
+        raw = base64.b64decode(lines[1], validate=True)[10:]
+    if len(raw) != 32:
+        raise ValueError("Invalid public key length")
+    return raw
+
+
 def create(args, keys):
     for version in (args.runtime, args.catalog, args.launcher):
         if not re.fullmatch(r"(?:0|[1-9]\d*)(?:\.(?:0|[1-9]\d*)){2}", version):
@@ -92,9 +105,10 @@ def create(args, keys):
         raise ValueError("Invalid revision or revoked digest")
     if set(keys) != {"runtimeChannel", "runtimeArchive", "catalogArchive"} or not all(keys.values()):
         raise ValueError("Runtime signing is disabled")
-    public = [v for group in keys.values() for v in group.values()]
+    public = [public_bytes(role, v) for role, group in keys.items() for v in group.values()]
     existing = json.loads(KEYS.with_name("update-keys.json").read_bytes())
-    if len(set(public)) != len(public) or set(public).intersection(v for g in existing.values() for v in g.values()):
+    desktop = {public_bytes(role, v) for role, group in existing.items() for v in group.values()}
+    if len(set(public)) != len(public) or desktop.intersection(public):
         raise ValueError("Use independent signing keys")
     args.out.mkdir(parents=True, exist_ok=False)
     host = args.host

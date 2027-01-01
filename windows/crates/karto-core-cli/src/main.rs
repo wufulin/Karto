@@ -8,10 +8,10 @@ use karto_core::engine_layout;
 use karto_core::keystore;
 use karto_core::paths::KartoPaths;
 use karto_core::prod_keys;
+use karto_core::runtime::BuildSource;
 use karto_core::save_adb;
 use karto_core::save_vault::{self, SaveSlotKind};
 use karto_core::toolchain;
-use karto_core::runtime::BuildSource;
 use karto_core::turnip;
 use karto_core::windows_engines::{self, WindowsEngineOption, WindowsExportRequest};
 use std::env;
@@ -26,35 +26,61 @@ fn main() -> ExitCode {
         return ExitCode::from(2);
     };
 
-    let paths=KartoPaths::resolved();
-    let host = if cfg!(target_os = "macos") && matches!(cmd, "compat" | "compat-summary" | "runtime") {
-        karto_core::runtime::MAC
-    } else { karto_core::runtime::WINDOWS };
-    let explicit=match cmd {
-        "probe"=>args.get(1),
-        "plan-export"=>args.get(3),
-        _=>None,
+    let paths = KartoPaths::resolved();
+    let host =
+        if cfg!(target_os = "macos") && matches!(cmd, "compat" | "compat-summary" | "runtime") {
+            karto_core::runtime::MAC
+        } else {
+            karto_core::runtime::WINDOWS
+        };
+    let explicit = match cmd {
+        "probe" => args.get(1),
+        "plan-export" => args.get(3),
+        _ => None,
     };
-    let source=if let Some(repo)=explicit {
+    let source = if let Some(repo) = explicit {
         BuildSource::Development(repo.into())
-    } else if matches!(cmd,"probe"|"plan-export"|"compat"|"compat-summary"|"runtime") {
-        match BuildSource::resolve(&paths,host,env!("CARGO_PKG_VERSION")) {
-            Ok(s)=>s,
-            Err(e) if paths.root.join("runtimes").join(host).join("active.json").exists() || matches!(cmd,"runtime"|"plan-export")=>{
-                eprintln!("{e}");return ExitCode::FAILURE;
+    } else if matches!(
+        cmd,
+        "probe" | "plan-export" | "compat" | "compat-summary" | "runtime"
+    ) {
+        match BuildSource::resolve(&paths, host, env!("CARGO_PKG_VERSION")) {
+            Ok(s) => s,
+            Err(e)
+                if paths
+                    .root
+                    .join("runtimes")
+                    .join(host)
+                    .join("active.json")
+                    .exists()
+                    || matches!(cmd, "runtime" | "plan-export") =>
+            {
+                eprintln!("{e}");
+                return ExitCode::FAILURE;
             }
-            Err(_)=>BuildSource::Missing,
+            Err(_) => BuildSource::Missing,
         }
-    }else{BuildSource::Missing};
-    if matches!(cmd,"compat"|"compat-summary"|"probe"|"plan-export"|"runtime") {
-        if let Err(e)=source.select_catalog() {eprintln!("{e}");return ExitCode::FAILURE;}
+    } else {
+        BuildSource::Missing
+    };
+    if matches!(
+        cmd,
+        "compat" | "compat-summary" | "probe" | "plan-export" | "runtime"
+    ) {
+        if let Err(e) = source.select_catalog() {
+            eprintln!("{e}");
+            return ExitCode::FAILURE;
+        }
     }
     match cmd {
-        "runtime"=> {
-            if let BuildSource::Managed(s)=&source {
-                println!("{}",serde_json::to_string_pretty(s).unwrap());
+        "runtime" => {
+            if let BuildSource::Managed(s) = &source {
+                println!("{}", serde_json::to_string_pretty(s).unwrap());
             } else {
-                println!("{}",serde_json::to_string_pretty(&source.inspect()).unwrap());
+                println!(
+                    "{}",
+                    serde_json::to_string_pretty(&source.inspect()).unwrap()
+                );
             }
             ExitCode::SUCCESS
         }
@@ -73,7 +99,11 @@ fn main() -> ExitCode {
             ExitCode::SUCCESS
         }
         "stamp-key" => {
-            let Some(repo) = args.get(1).map(PathBuf::from).or_else(||env::var_os("KARTO_REPO_ROOT").map(PathBuf::from)) else {
+            let Some(repo) = args
+                .get(1)
+                .map(PathBuf::from)
+                .or_else(|| env::var_os("KARTO_REPO_ROOT").map(PathBuf::from))
+            else {
                 eprintln!("Usage: karto-core-cli stamp-key <repo>");
                 return ExitCode::from(2);
             };

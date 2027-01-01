@@ -282,12 +282,18 @@ impl CompatibilityCatalog {
 static CATALOG: OnceLock<RwLock<Arc<CompatibilityCatalog>>> = OnceLock::new();
 
 fn shared() -> &'static RwLock<Arc<CompatibilityCatalog>> {
-    CATALOG.get_or_init(|| RwLock::new(Arc::new(CompatibilityCatalog::parse(EMBEDDED_PROFILES_INDEX).unwrap())))
+    CATALOG.get_or_init(|| {
+        RwLock::new(Arc::new(
+            CompatibilityCatalog::parse(EMBEDDED_PROFILES_INDEX).unwrap(),
+        ))
+    })
 }
 
 pub fn use_snapshot(root: Option<&std::path::Path>) -> std::io::Result<()> {
     let parsed = match root {
-        Some(root) => CompatibilityCatalog::parse(&std::fs::read_to_string(root.join("design/profiles_index.json"))?)?,
+        Some(root) => CompatibilityCatalog::parse(&std::fs::read_to_string(
+            root.join("design/profiles_index.json"),
+        )?)?,
         None => CompatibilityCatalog::parse(EMBEDDED_PROFILES_INDEX)?,
     };
     *shared().write().unwrap() = Arc::new(parsed);

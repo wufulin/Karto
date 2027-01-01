@@ -153,7 +153,12 @@ pub(crate) struct Transport<'a> {
 
 impl<'a> Transport<'a> {
     pub(crate) fn runtime(app: &'a AppHandle, cancel: &'a AtomicBool) -> Self {
-        Self { cancel, app, plugin: None, last_progress: Instant::now() }
+        Self {
+            cancel,
+            app,
+            plugin: None,
+            last_progress: Instant::now(),
+        }
     }
 
     fn progress(&mut self, bytes: usize, limit: usize) {

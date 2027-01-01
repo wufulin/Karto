@@ -7,7 +7,7 @@ use crate::brand::{self, PlatformTarget};
 use crate::classifier::SwitchGeneration;
 use crate::i18n::{t, tf};
 use crate::paths::KartoPaths;
-use crate::runtime::{seed,BuildSource,Snapshot};
+use crate::runtime::{seed, BuildSource, Snapshot};
 use crate::toolchain::ResolvedWindowsToolchains;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -251,36 +251,62 @@ pub fn build_command_plan(
     repo_root: &Path,
     tools: &ResolvedWindowsToolchains,
 ) -> Result<PlannedCommand, PlanError> {
-    plan_from_source(platform,request,paths,&BuildSource::Development(repo_root.to_owned()),tools)
+    plan_from_source(
+        platform,
+        request,
+        paths,
+        &BuildSource::Development(repo_root.to_owned()),
+        tools,
+    )
 }
 
 pub fn plan_from_source(
-    platform:PlatformTarget,
-    request:&WindowsExportRequest,
-    paths:&KartoPaths,
-    source:&BuildSource,
-    tools:&ResolvedWindowsToolchains,
-) -> Result<PlannedCommand,PlanError> {
-    let engine=request.windows_engine.or_else(|| default_windows_engine(&request.title_id, request.switch_generation));
-    let generic=platform==PlatformTarget::Android || engine==Some(WindowsEngineOption::DroidplayX64);
-    let repo_root=match source.root() {
-        Some(root)=>root,
-        None if !generic=>&paths.root,
-        None=>return Err(PlanError::MissingTool(t("请下载或修复 Karto 运行时","Download or repair the Karto runtime").into())),
+    platform: PlatformTarget,
+    request: &WindowsExportRequest,
+    paths: &KartoPaths,
+    source: &BuildSource,
+    tools: &ResolvedWindowsToolchains,
+) -> Result<PlannedCommand, PlanError> {
+    let engine = request
+        .windows_engine
+        .or_else(|| default_windows_engine(&request.title_id, request.switch_generation));
+    let generic =
+        platform == PlatformTarget::Android || engine == Some(WindowsEngineOption::DroidplayX64);
+    let repo_root = match source.root() {
+        Some(root) => root,
+        None if !generic => &paths.root,
+        None => {
+            return Err(PlanError::MissingTool(
+                t(
+                    "请下载或修复 Karto 运行时",
+                    "Download or repair the Karto runtime",
+                )
+                .into(),
+            ))
+        }
     };
-    let runtime=match source {BuildSource::Managed(s) if generic=>Some(s),_=>None};
+    let runtime = match source {
+        BuildSource::Managed(s) if generic => Some(s),
+        _ => None,
+    };
     let tid = brand::normalize_title_id(&request.title_id)
         .map_err(|_| PlanError::InvalidTitleId(request.title_id.clone()))?;
-    let seeds=match runtime {
-        Some(s)=>seed::directory(paths,s,platform,Path::new(&request.source_path),&tid).ok(),
-        None=>Some(paths.build_seeds_dir()),
+    let seeds = match runtime {
+        Some(s) => seed::directory(paths, s, platform, Path::new(&request.source_path), &tid).ok(),
+        None => Some(paths.build_seeds_dir()),
     };
-    let reuse=seeds.as_ref().map(|p|p.join(&tid)).filter(|p| {
-        if runtime.is_some(){seed::valid(p,&tid,platform)}else{p.join("seed.json").is_file()}
+    let reuse = seeds.as_ref().map(|p| p.join(&tid)).filter(|p| {
+        if runtime.is_some() {
+            seed::valid(p, &tid, platform)
+        } else {
+            p.join("seed.json").is_file()
+        }
     });
-    let reused_seed=reuse.is_some();
-    let input_arg=reuse.map(|p|p.to_string_lossy().into_owned()).unwrap_or_else(||request.source_path.clone());
-    let seed_root=seeds.unwrap_or_else(||repo_root.join("scratch-seeds"));
+    let reused_seed = reuse.is_some();
+    let input_arg = reuse
+        .map(|p| p.to_string_lossy().into_owned())
+        .unwrap_or_else(|| request.source_path.clone());
+    let seed_root = seeds.unwrap_or_else(|| repo_root.join("scratch-seeds"));
     let export_root = request
         .export_root_dir
         .as_deref()
@@ -321,7 +347,7 @@ pub fn plan_from_source(
                             .to_string()
                     });
                     Ok(PlannedCommand {
-                        runtime:runtime.cloned(),
+                        runtime: runtime.cloned(),
                         platform,
                         executable: setup_bin,
                         arguments: Vec::new(),
@@ -344,7 +370,7 @@ pub fn plan_from_source(
                             .to_string()
                     });
                     Ok(PlannedCommand {
-                        runtime:runtime.cloned(),
+                        runtime: runtime.cloned(),
                         platform,
                         executable: mkw_bin,
                         arguments: Vec::new(),
@@ -384,9 +410,21 @@ pub fn plan_from_source(
                         "json".into(),
                     ];
                     if runtime.is_some() {
-                        env_overrides.insert("KARTO_DEX_TEMPLATE".into(),repo_root.join("tools/dex_template/classes.dex").to_string_lossy().into_owned());
-                        env_overrides.insert("KARTO_DATA_DIR".into(),repo_root.join("scratch").to_string_lossy().into_owned());
-                        args.extend(["--work-dir".into(),repo_root.join("x64-work").to_string_lossy().into_owned()]);
+                        env_overrides.insert(
+                            "KARTO_DEX_TEMPLATE".into(),
+                            repo_root
+                                .join("tools/dex_template/classes.dex")
+                                .to_string_lossy()
+                                .into_owned(),
+                        );
+                        env_overrides.insert(
+                            "KARTO_DATA_DIR".into(),
+                            repo_root.join("scratch").to_string_lossy().into_owned(),
+                        );
+                        args.extend([
+                            "--work-dir".into(),
+                            repo_root.join("x64-work").to_string_lossy().into_owned(),
+                        ]);
                     }
                     if request.requires_prod_keys && !reused_seed && paths.prod_keys_file().is_file() {
                         args.push("-k".into());
@@ -403,7 +441,7 @@ pub fn plan_from_source(
                     env_overrides.insert("PYTHONUNBUFFERED".into(), "1".into());
                     inject_dotnet_env(tools, paths, &mut env_overrides);
                     Ok(PlannedCommand {
-                        runtime:runtime.cloned(),
+                        runtime: runtime.cloned(),
                         platform,
                         executable: python,
                         arguments: args,
@@ -430,7 +468,8 @@ pub fn plan_from_source(
                 script.to_string_lossy().to_string(),
                 input_arg,
                 "--game-apk".into(),
-                "--title-id".into(),tid.clone(),
+                "--title-id".into(),
+                tid.clone(),
                 "--out".into(),
                 android_dir.to_string_lossy().to_string(),
                 "--save-seed".into(),
@@ -488,7 +527,13 @@ pub fn plan_from_source(
             env_overrides.insert("PYTHONUTF8".into(), "1".into());
             env_overrides.insert("PYTHONIOENCODING".into(), "utf-8".into());
             if runtime.is_some() {
-                env_overrides.insert("KARTO_DEX_TEMPLATE".into(),repo_root.join("tools/dex_template/classes.dex").to_string_lossy().into_owned());
+                env_overrides.insert(
+                    "KARTO_DEX_TEMPLATE".into(),
+                    repo_root
+                        .join("tools/dex_template/classes.dex")
+                        .to_string_lossy()
+                        .into_owned(),
+                );
             } else if let Some(dex) = tools.dex_template_path.as_deref() {
                 env_overrides.insert("KARTO_DEX_TEMPLATE".into(), dex.to_string());
             }
@@ -498,7 +543,7 @@ pub fn plan_from_source(
             inject_dotnet_env(tools, paths, &mut env_overrides);
 
             Ok(PlannedCommand {
-                        runtime:runtime.cloned(),
+                runtime: runtime.cloned(),
                 platform,
                 executable: python,
                 arguments: args,

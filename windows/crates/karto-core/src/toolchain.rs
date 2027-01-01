@@ -287,8 +287,10 @@ pub fn probe_toolchains(
     for_android: bool,
     windows_engine: Option<WindowsEngineOption>,
 ) -> ToolchainReport {
-    let source=repo_root.map(|p|crate::runtime::BuildSource::Development(p.into())).unwrap_or_default();
-    probe_source(paths,&source,for_windows,for_android,windows_engine)
+    let source = repo_root
+        .map(|p| crate::runtime::BuildSource::Development(p.into()))
+        .unwrap_or_default();
+    probe_source(paths, &source, for_windows, for_android, windows_engine)
 }
 
 pub fn probe_source(
@@ -298,16 +300,24 @@ pub fn probe_source(
     for_android: bool,
     windows_engine: Option<WindowsEngineOption>,
 ) -> ToolchainReport {
-    let repo_root=source.root();
+    let repo_root = source.root();
     let host = current_host_architecture();
     let mut components = Vec::new();
     let mut resolved = ResolvedWindowsToolchains::default();
 
-    if repo_root.is_none() && (for_android || (for_windows && windows_engine.unwrap_or(WindowsEngineOption::DroidplayX64)==WindowsEngineOption::DroidplayX64)) {
+    if repo_root.is_none()
+        && (for_android
+            || (for_windows
+                && windows_engine.unwrap_or(WindowsEngineOption::DroidplayX64)
+                    == WindowsEngineOption::DroidplayX64))
+    {
         components.push(ToolchainComponentStatus {
-            id: "runtime".into(), name: t("Karto 运行时", "Karto runtime").into(), is_ready:false,
-            resolved_path:None, detail:t("请下载或修复运行时", "Download or repair the runtime").into(),
-            fix_kind:Some(WindowsToolchainFixKind::SyncDroidplayEngine),
+            id: "runtime".into(),
+            name: t("Karto 运行时", "Karto runtime").into(),
+            is_ready: false,
+            resolved_path: None,
+            detail: t("请下载或修复运行时", "Download or repair the runtime").into(),
+            fix_kind: Some(WindowsToolchainFixKind::SyncDroidplayEngine),
         });
     }
     if for_windows {
@@ -350,7 +360,12 @@ pub fn probe_source(
 
         let selected_engine = windows_engine.unwrap_or(WindowsEngineOption::DroidplayX64);
         if selected_engine == WindowsEngineOption::DroidplayX64 {
-            crate::x64_toolchain::append_droidplay_x64_components(paths, source, &mut components, &mut resolved);
+            crate::x64_toolchain::append_droidplay_x64_components(
+                paths,
+                source,
+                &mut components,
+                &mut resolved,
+            );
             if !for_android {
                 let py = find_python_binary(paths);
                 let py_ver = py.as_deref().and_then(probe_python_version);
@@ -479,7 +494,11 @@ pub fn probe_source(
             detail: if openssl.is_some() {
                 t("已就绪（支持免 JDK 生成与读取 karto-user.p12）", "Ready (creates and reads karto-user.p12 without JDK)").into()
             } else {
-                t("请安装 OpenSSL 并加入 PATH", "Install OpenSSL and add it to PATH").into()
+                t(
+                    "请安装 OpenSSL 并加入 PATH",
+                    "Install OpenSSL and add it to PATH",
+                )
+                .into()
             },
             fix_kind: if openssl.is_some() { None } else { Some(WindowsToolchainFixKind::InstallOpenSslOrGit) },
         });

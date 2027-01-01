@@ -556,9 +556,9 @@ export function renderModal(state) {
     return `
       <div class="modal-card">
         <h3>${bi("Karto 运行时", "Karto runtime")}</h3>
-        <p class="modal-sub">${esc(state.snapshot?.engineSync?.summary || bi("尚未安装", "Not installed"))}</p>
-        ${offer ? `<p>${bi("运行时", "Runtime")} ${esc(offer.runtimeVersion)} · ${bi("目录", "Catalog")} ${esc(offer.catalogVersion)}</p>
-          <p class="modal-sub" style="overflow-wrap:anywhere">${esc(offer.engineId)}</p>` : ""}
+        <p class="modal-sub" style="overflow-wrap:anywhere">${bi("当前", "Current")} · ${esc(state.snapshot?.engineSync?.summary || bi("尚未安装", "Not installed"))}</p>
+        ${offer ? `<p>${bi("将启用运行时", "Activate runtime")} ${esc(offer.runtimeVersion)} · ${bi("目录", "Catalog")} ${esc(offer.catalogVersion)}</p>
+          <p class="modal-sub" style="overflow-wrap:anywhere">${bi("引擎", "Engine")} · ${esc(offer.engineId)}</p>` : ""}
         ${modal.message ? `<p role="status">${esc(modal.message)}</p>` : ""}
         <div class="modal-footer">
           <button class="btn md" data-action="close-modal">${bi("关闭", "Close")}</button>
