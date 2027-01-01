@@ -73,15 +73,18 @@ public enum IOSShellInstallError: Error, LocalizedError, Equatable, Sendable {
 public struct IOSShellInstall: Sendable {
     public let paths: KartoPaths
     public let repoRoot: URL
+    private let workspace: URL?
     public let runner: any CommandRunning
 
     public init(
         paths: KartoPaths,
         repoRoot: URL,
+        workspace: URL? = nil,
         runner: any CommandRunning = SystemCommandRunner()
     ) {
         self.paths = paths
         self.repoRoot = repoRoot.standardizedFileURL
+        self.workspace = workspace
         self.runner = runner
     }
 
@@ -338,7 +341,7 @@ public struct IOSShellInstall: Sendable {
         onLine: @escaping @Sendable (String) -> Void
     ) async throws -> (appURL: URL, bundleID: String) {
         let script = repoRoot.appendingPathComponent("ios-shell/build_shell.sh", isDirectory: false)
-        let projectDir = paths.iosShellProjectDirectory
+        let projectDir = workspace?.appendingPathComponent("shell-project") ?? paths.iosShellProjectDirectory
         let derivedData = paths.iosShellDerivedDataDirectory
 
         var bundleCandidates = [preferredBundleID]

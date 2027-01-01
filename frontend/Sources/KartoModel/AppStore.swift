@@ -15,6 +15,8 @@ public enum KartoScreen: Equatable, Sendable {
 public final class AppStore: ObservableObject {
     public let paths: KartoPaths
     public let library: LibraryStore
+    @Published public var runtimeOffer: RuntimeOffer?
+    @Published public internal(set) var runtimeBusy = false
     public let engineStatus: EngineStatusStore
     public let deviceStore: AndroidDeviceStore
     public let appleDeviceStore: AppleDeviceStore
@@ -86,6 +88,13 @@ public final class AppStore: ObservableObject {
             engineStatus: engineStatus
         )
 
+        self.engineStatus.onCheckRuntime = { [weak self] in self?.checkRuntime() }
+        self.engineStatus.onRuntimeChanged = { [weak self] in
+            guard let self else { return }
+            self.exportSession.lastToolchain = nil
+            self.library.refreshCompatibilityAndArtifacts(engineRoot: self.engineStatus.engineDirectory)
+            self.objectWillChange.send()
+        }
         self.exportSession.bindCallbacks(
             onNavigateToSession: { [weak self] in
                 self?.activeScreen = .session

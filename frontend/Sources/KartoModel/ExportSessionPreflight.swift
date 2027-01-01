@@ -138,8 +138,8 @@ extension ExportSessionStore {
                 preflightItems[idx].status = .passed(detail: readyDetails.joined(separator: " / "))
 
             case .freeSpace:
-                let hasSeed = (try? paths.buildSeedDirectory(for: game.titleID))
-                    .map { FileManager.default.fileExists(atPath: $0.appendingPathComponent("seed.json").path) } ?? false
+                let hasSeed = engineStatus.runtime == nil && ((try? paths.buildSeedDirectory(for: game.titleID))
+                    .map { FileManager.default.fileExists(atPath: $0.appendingPathComponent("seed.json").path) } ?? false)
 
                 if installAndroid {
                     let req = DiskSpaceProbe.estimatedPhoneRequiredBytes(
@@ -221,7 +221,7 @@ extension ExportSessionStore {
 
     static func fixButtonTitle(for fix: ToolchainFixKind) -> String {
         switch fix {
-        case .syncEngine: return L("同步引擎", "Sync Engine")
+        case .syncEngine: return L("检查运行时", "Check Runtime")
         case .setupPythonVenv: return L("自动配置 Python 环境", "Auto-Configure Python")
         case .installAndroidComponents: return L("自动安装 Android 组件", "Auto-Install Android Tools")
         case .installDotnet10: return L("自动安装 .NET 10", "Auto-Install .NET 10")

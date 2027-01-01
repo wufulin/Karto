@@ -11,6 +11,7 @@ use karto_core::prod_keys;
 use karto_core::save_adb;
 use karto_core::save_vault::{self, SaveSlotKind};
 use karto_core::toolchain;
+use karto_core::runtime::BuildSource;
 use karto_core::turnip;
 use karto_core::windows_engines::{self, WindowsEngineOption, WindowsExportRequest};
 use std::env;
@@ -21,11 +22,33 @@ use std::process::ExitCode;
 fn main() -> ExitCode {
     let args: Vec<String> = env::args().skip(1).collect();
     let Some(cmd) = args.first().map(String::as_str) else {
-        eprintln!("Usage: karto-core-cli <stamp-key|probe|classify|validate-keys|plan-export> [args...]");
+        eprintln!("Usage: karto-core-cli <stamp-key|probe|classify|validate-keys|plan-export|compat|compat-summary|runtime> [args...]");
         return ExitCode::from(2);
     };
 
+    let paths=KartoPaths::resolved();
+    let explicit=match cmd {
+        "probe"=>args.get(1),
+        "plan-export"=>args.get(3),
+        _=>None,
+    };
+    let source=if let Some(repo)=explicit {
+        BuildSource::Development(repo.into())
+    } else if matches!(cmd,"probe"|"plan-export"|"compat"|"compat-summary"|"runtime") {
+        match BuildSource::resolve(&paths,env!("CARGO_PKG_VERSION"),false) {
+            Ok(s)=>s,
+            Err(e) if paths.root.join("runtimes/windows-x64/active.json").exists() || matches!(cmd,"runtime"|"plan-export")=>{
+                eprintln!("{e}");return ExitCode::FAILURE;
+            }
+            Err(_)=>BuildSource::Missing,
+        }
+    }else{BuildSource::Missing};
+    if let Err(e)=source.select_catalog() {eprintln!("{e}");return ExitCode::FAILURE;}
     match cmd {
+        "runtime"=> {
+            println!("{}",serde_json::to_string_pretty(&source.inspect()).unwrap());
+            ExitCode::SUCCESS
+        }
         "compat" => {
             let Some(tid) = args.get(1) else {
                 eprintln!("Usage: karto-core-cli compat <title-id>");
@@ -41,7 +64,10 @@ fn main() -> ExitCode {
             ExitCode::SUCCESS
         }
         "stamp-key" => {
-            let repo = args.get(1).map(PathBuf::from).unwrap_or_else(|| PathBuf::from("."));
+            let Some(repo) = args.get(1).map(PathBuf::from).or_else(||env::var_os("KARTO_REPO_ROOT").map(PathBuf::from)) else {
+                eprintln!("Usage: karto-core-cli stamp-key <repo>");
+                return ExitCode::from(2);
+            };
             match engine_layout::stamp_key(&repo) {
                 Ok(key) => {
                     println!("{key}");
@@ -54,16 +80,15 @@ fn main() -> ExitCode {
             }
         }
         "probe" => {
-            let repo = args.get(1).map(PathBuf::from);
             let eng = match args.get(2).map(String::as_str) {
                 Some("totk") | Some("totk-pc-recomp") => WindowsEngineOption::TotkPcRecomp,
                 Some("mkw") | Some("mkw-recomp") => WindowsEngineOption::MkwRecomp,
                 _ => WindowsEngineOption::DroidplayX64,
             };
             let paths = KartoPaths::resolved();
-            let report = toolchain::probe_toolchains(
+            let report = toolchain::probe_source(
                 &paths,
-                repo.as_deref(),
+                &source,
                 true,
                 true,
                 Some(eng),
@@ -108,19 +133,18 @@ fn main() -> ExitCode {
         }
         "plan-export" => {
             let title_id = args.get(1).cloned().unwrap_or_else(|| "0100A3501946E000".into());
-            let source = args.get(2).cloned().unwrap_or_else(|| "D:\\Dumps\\Game".into());
-            let repo = args.get(3).map(PathBuf::from).unwrap_or_else(|| PathBuf::from("."));
+            let input = args.get(2).cloned().unwrap_or_else(|| "D:\\Dumps\\Game".into());
             let gen = if title_id.starts_with("0400") {
                 SwitchGeneration::Switch2
             } else {
                 SwitchGeneration::Switch1
             };
             let paths = KartoPaths::resolved();
-            let report = toolchain::probe_toolchains(&paths, Some(&repo), true, true, None);
+            let report = toolchain::probe_source(&paths, &source, true, true, None);
             let req = WindowsExportRequest {
                 title_id: title_id.clone(),
                 display_name: format!("Game-{title_id}"),
-                source_path: source,
+                source_path: input,
                 switch_generation: gen,
                 requires_prod_keys: gen == SwitchGeneration::Switch1,
                 platforms: vec![PlatformTarget::WindowsX64, PlatformTarget::Android],
@@ -133,19 +157,19 @@ fn main() -> ExitCode {
                 export_root_dir: None,
                 experimental_build: false,
             };
-            let win_plan = windows_engines::build_command_plan(
+            let win_plan = windows_engines::plan_from_source(
                 PlatformTarget::WindowsX64,
                 &req,
                 &paths,
-                &repo,
+                &source,
                 &report.resolved,
             )
             .ok();
-            let android_plan = windows_engines::build_command_plan(
+            let android_plan = windows_engines::plan_from_source(
                 PlatformTarget::Android,
                 &req,
                 &paths,
-                &repo,
+                &source,
                 &report.resolved,
             )
             .ok();

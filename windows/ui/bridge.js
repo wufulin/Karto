@@ -589,6 +589,11 @@ export async function probeAdbDevices() {
   return getPreviewAdbPreset(previewState.adbPreset);
 }
 
+export async function runtimeUpdate(action, id = null) {
+  if (!IS_LIVE_TAURI) throw new Error(bi("预览模式无法切换运行时", "Runtime changes require the installed app"));
+  return tauriInvoke("runtime_update", { action, id });
+}
+
 export async function probeHostAndToolchains(forWindows, forAndroid, windowsEngine) {
   if (IS_LIVE_TAURI) {
     return tauriInvoke("probe_host_and_toolchains", { forWindows, forAndroid, windowsEngine });

@@ -144,14 +144,18 @@ fn client(app: &AppHandle, dir: PathBuf) -> Result<Client> {
         os,
     })
 }
-struct Transport<'a> {
+pub(crate) struct Transport<'a> {
     cancel: &'a AtomicBool,
     plugin: Option<tauri_plugin_updater::Update>,
     app: &'a AppHandle,
     last_progress: Instant,
 }
 
-impl Transport<'_> {
+impl<'a> Transport<'a> {
+    pub(crate) fn runtime(app: &'a AppHandle, cancel: &'a AtomicBool) -> Self {
+        Self { cancel, app, plugin: None, last_progress: Instant::now() }
+    }
+
     fn progress(&mut self, bytes: usize, limit: usize) {
         if bytes <= limit
             && (bytes == limit || self.last_progress.elapsed() >= Duration::from_millis(200))

@@ -67,6 +67,16 @@ struct KartoApp: App {
                     appDelegate.bind(app: store, updates: updates)
                     await updates.start()
                 }
+                .task { await store.loadRuntime() }
+                .alert(item: $store.runtimeOffer) { offer in
+                    Alert(
+                        title: Text(L("切换运行时？", "Switch runtime?")),
+                        message: Text(L("运行时 \(offer.target.runtimeVersion) · 目录 \(offer.target.catalogVersion)\n\(offer.target.engineId)",
+                                        "Runtime \(offer.target.runtimeVersion) · Catalog \(offer.target.catalogVersion)\n\(offer.target.engineId)")),
+                        primaryButton: .default(Text(L("下载并启用", "Download and activate"))) { store.applyRuntime(offer) },
+                        secondaryButton: .cancel(Text(L("取消", "Cancel")))
+                    )
+                }
                 .frame(
                     minWidth: KartoTheme.Metrics.minWindowWidth,
                     minHeight: KartoTheme.Metrics.minWindowHeight
@@ -95,6 +105,12 @@ struct KartoApp: App {
             }
             CommandGroup(after: .appInfo) {
                 Button(L("检查更新…", "Check for Updates…")) { updates.check() }
+            }
+            CommandMenu(L("运行时", "Runtime")) {
+                Button(L("检查或修复运行时…", "Check or Repair Runtime…")) { store.checkRuntime() }
+                    .disabled(store.runtimeBusy)
+                Button(L("回退到上一套运行时", "Restore Previous Runtime")) { store.applyRuntime(nil) }
+                    .disabled(store.runtimeBusy || store.engineStatus.runtime == nil)
             }
             CommandMenu(L("语言", "Language")) {
                 ForEach(AppLanguage.allCases) { option in

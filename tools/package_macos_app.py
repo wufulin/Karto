@@ -884,6 +884,18 @@ def cmd_doctor(args: argparse.Namespace) -> int:
     return 0
 
 
+def embed_runtime_validator(repo_root: Path, app_bundle: Path) -> None:
+    # Keep the helper in MacOS so the existing inside-out signing pass covers it.
+    target = repo_root / "windows/target"
+    run_cmd(["cargo", "build", "--release", "--locked", "--target-dir", str(target),
+             "--manifest-path", str(repo_root / "windows/Cargo.toml"), "-p", "karto-core",
+             "--bin", "karto-runtime"], cwd=repo_root, capture=False)
+    source = target / "release/karto-runtime"
+    if not is_macho_file(source):
+        raise PackagingError("Missing native runtime validator")
+    shutil.copy2(source, app_bundle / "Contents/MacOS/karto-runtime")
+
+
 def cmd_build(args: argparse.Namespace, *, gu3_keys=None, inspect_app=None) -> int:
     repo_root = Path(args.repo_root).resolve()
     raw_version = args.version or detect_git_version(repo_root)
@@ -939,6 +951,7 @@ def cmd_build(args: argparse.Namespace, *, gu3_keys=None, inspect_app=None) -> i
         gu3_keys=gu3_keys,
     )
 
+    embed_runtime_validator(repo_root, app_bundle)
     sign_app_bundle(
         app_bundle,
         sign_identity=sign_identity,

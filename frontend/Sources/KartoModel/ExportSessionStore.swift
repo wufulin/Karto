@@ -253,6 +253,10 @@ public final class ExportSessionStore: ObservableObject {
 
     public func repairPreflightToolchain(_ fix: ToolchainFixKind) async {
         guard showPreflight, !preflightBusy, let game = activeGame else { return }
+        if fix == .syncEngine, engineStatus.repoRoot == nil {
+            engineStatus.onCheckRuntime?()
+            return
+        }
         let id = preflightID
         isFixingPreflight = true
         activePreflightFixKind = fix
@@ -455,7 +459,7 @@ public final class ExportSessionStore: ObservableObject {
         activeRequest = request
         platformQueue = platforms
         currentPlatform = platforms.first
-        reusedSeedForAndroid = platforms.contains(.macOS) && platforms.contains(.android)
+        reusedSeedForAndroid = engineStatus.runtime == nil && platforms.contains(.macOS) && platforms.contains(.android)
         artifactsByPlatform = [:]
         milestoneStates = [:]
         for p in platforms {
@@ -495,19 +499,31 @@ public final class ExportSessionStore: ObservableObject {
     }
 
     private func executePipeline(request: ExportBuildRequest, installOnlyRetry: Bool) async {
-        guard let root = engineStatus.repoRoot else {
+        let work: RuntimeSnapshot?
+        do {
+            if let snapshot = engineStatus.runtime {
+                work = try await ManagedRuntime(paths: paths).workspace(for: snapshot)
+            } else { work = nil }
+        } catch {
+            failSession(ExportFailureInfo(kind: .toolDownloadFailed, platform: request.platforms.first ?? .macOS,
+                milestone: .checkProfileAndExtract, headline: L("运行时已变更或损坏", "Runtime changed or damaged"),
+                detail: L("请重新检查运行时后再出包", "Check the runtime before exporting again")))
+            return
+        }
+        defer { if let work { try? FileManager.default.removeItem(at: work.directory) } }
+        guard let root = work?.directory ?? engineStatus.repoRoot else {
             failSession(ExportFailureInfo(
                 kind: .toolDownloadFailed,
                 platform: request.platforms.first ?? .macOS,
                 milestone: .checkProfileAndExtract,
                 headline: L("未找到 Karto 引擎目录", "Karto engine directory not found"),
-                detail: L("请先运行 tools/engine.py sync 同步 karto-engine 引擎", "Run tools/engine.py sync to fetch karto-engine first")
+                detail: L("请先检查或修复 Karto 运行时", "Check or repair the Karto runtime first")
             ))
             return
         }
 
         let toolchain: ResolvedToolchainPaths
-        if let cached = lastToolchain {
+        if work == nil, let cached = lastToolchain {
             toolchain = cached
         } else {
             let report = await engineStatus.probeToolchain(
@@ -520,7 +536,7 @@ public final class ExportSessionStore: ObservableObject {
             lastToolchain = toolchain
         }
 
-        let runner = ExportPipelineRunner(paths: paths, repoRoot: root)
+        let runner = ExportPipelineRunner(paths: paths, repoRoot: root, runtime: work)
         activeRunner = runner
 
         for platform in request.platforms {
@@ -558,6 +574,8 @@ public final class ExportSessionStore: ObservableObject {
                 }
                 artifactsByPlatform[platform] = artifacts
                 library.recordExportedArtifacts(titleID: request.titleID, artifacts: artifacts)
+                do { try work?.record(paths: paths, titleID: request.titleID, platform: platform) }
+                catch { logs.append(L("未能保存运行时版本记录", "Could not save the runtime version record")) }
                 if platform == .iOS {
                     appleDeviceStore.refreshShellLibrary()
                 }

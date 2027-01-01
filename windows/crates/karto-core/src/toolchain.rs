@@ -1,6 +1,5 @@
 //! Cross-platform host, architecture (D-008), Vulkan 1.3, droidplay-x64, and JDK-free Android toolchain probe.
 
-use crate::engine_layout;
 use crate::i18n::{t, tf};
 use crate::paths::KartoPaths;
 use crate::windows_engines::WindowsEngineOption;
@@ -288,10 +287,29 @@ pub fn probe_toolchains(
     for_android: bool,
     windows_engine: Option<WindowsEngineOption>,
 ) -> ToolchainReport {
+    let source=repo_root.map(|p|crate::runtime::BuildSource::Development(p.into())).unwrap_or_default();
+    probe_source(paths,&source,for_windows,for_android,windows_engine)
+}
+
+pub fn probe_source(
+    paths: &KartoPaths,
+    source: &crate::runtime::BuildSource,
+    for_windows: bool,
+    for_android: bool,
+    windows_engine: Option<WindowsEngineOption>,
+) -> ToolchainReport {
+    let repo_root=source.root();
     let host = current_host_architecture();
     let mut components = Vec::new();
     let mut resolved = ResolvedWindowsToolchains::default();
 
+    if repo_root.is_none() && (for_android || (for_windows && windows_engine.unwrap_or(WindowsEngineOption::DroidplayX64)==WindowsEngineOption::DroidplayX64)) {
+        components.push(ToolchainComponentStatus {
+            id: "runtime".into(), name: t("Karto 运行时", "Karto runtime").into(), is_ready:false,
+            resolved_path:None, detail:t("请下载或修复运行时", "Download or repair the runtime").into(),
+            fix_kind:Some(WindowsToolchainFixKind::SyncDroidplayEngine),
+        });
+    }
     if for_windows {
         components.push(ToolchainComponentStatus {
             id: "host-arch".into(),
@@ -332,7 +350,7 @@ pub fn probe_toolchains(
 
         let selected_engine = windows_engine.unwrap_or(WindowsEngineOption::DroidplayX64);
         if selected_engine == WindowsEngineOption::DroidplayX64 {
-            crate::x64_toolchain::append_droidplay_x64_components(paths, repo_root, &mut components, &mut resolved);
+            crate::x64_toolchain::append_droidplay_x64_components(paths, source, &mut components, &mut resolved);
             if !for_android {
                 let py = find_python_binary(paths);
                 let py_ver = py.as_deref().and_then(probe_python_version);
@@ -390,7 +408,7 @@ pub fn probe_toolchains(
 
     if for_android {
         if let Some(root) = repo_root {
-            let state = engine_layout::inspect(root);
+            let state = source.inspect().expect("resolved build source");
             components.push(ToolchainComponentStatus {
                 id: "droidplay-engine".into(),
                 name: t("karto-engine 引擎（Android）", "karto-engine (Android)").into(),
@@ -461,7 +479,7 @@ pub fn probe_toolchains(
             detail: if openssl.is_some() {
                 t("已就绪（支持免 JDK 生成与读取 karto-user.p12）", "Ready (creates and reads karto-user.p12 without JDK)").into()
             } else {
-                t("未找到 openssl（安装 Git for Windows 即可自带，无需安装 JDK）", "openssl not found (included with Git for Windows; no JDK needed)").into()
+                t("请安装 OpenSSL 并加入 PATH", "Install OpenSSL and add it to PATH").into()
             },
             fix_kind: if openssl.is_some() { None } else { Some(WindowsToolchainFixKind::InstallOpenSslOrGit) },
         });
@@ -600,7 +618,7 @@ fn probe_python_version(py: &Path) -> Option<String> {
         .map(str::to_string)
 }
 
-fn find_python_binary(paths: &KartoPaths) -> Option<PathBuf> {
+pub fn find_python_binary(paths: &KartoPaths) -> Option<PathBuf> {
     let venv_py = if cfg!(target_os = "windows") {
         paths.toolchains_dir().join("venv").join("Scripts").join("python.exe")
     } else {

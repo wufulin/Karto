@@ -16,6 +16,19 @@ public final class EngineStatusStore: ObservableObject {
 
     public let paths: KartoPaths
     public let repoRoot: URL?
+    @Published public private(set) var runtime: RuntimeSnapshot?
+    public var onRuntimeChanged: (() -> Void)?
+    public var onCheckRuntime: (() -> Void)?
+
+    public func selectRuntime(_ selected: RuntimeSnapshot?) throws {
+        let catalog = try selected.map { try CompatibilityCatalog.load(from: $0.directory.appendingPathComponent("design/profiles_index.json")) }
+        CompatibilityCatalog.select(catalog)
+        latestProbeID = UUID()
+        lastToolchainReport = nil
+        runtime = selected
+        refresh()
+        onRuntimeChanged?()
+    }
     private var latestProbeID = UUID()
     private let fileManager: FileManager
     private let keystoreManager: KeystoreManager
@@ -50,14 +63,16 @@ public final class EngineStatusStore: ObservableObject {
     }
 
     public var engineDirectory: URL? {
-        repoRoot?.appendingPathComponent(BrandConfig.engineDirectoryName, isDirectory: true)
+        (runtime?.directory ?? repoRoot)?.appendingPathComponent(BrandConfig.engineDirectoryName, isDirectory: true)
     }
 
     public func refresh() {
-        if let root = repoRoot {
+        if let runtime {
+            syncState = runtime.syncState
+        } else if let root = repoRoot {
             syncState = EngineLayout.inspect(repoRoot: root)
         } else {
-            syncState = .invalidRepository(reason: L("未配置 Karto 引擎仓库路径", "Karto engine repository path not configured"))
+            syncState = .invalidRepository(reason: L("请下载或修复 Karto 运行时", "Download or repair the Karto runtime"))
         }
 
         if fileManager.fileExists(atPath: paths.prodKeysFile.path) {
@@ -169,6 +184,7 @@ public final class EngineStatusStore: ObservableObject {
         ToolchainProbe(
             paths: paths,
             repoRoot: repoRoot,
+            runtime: runtime,
             runner: runner,
             fetcher: toolchainFetcher,
             includeSystemPaths: includeSystemToolchains,
@@ -178,26 +194,10 @@ public final class EngineStatusStore: ObservableObject {
 
     public static func discoverRepoRoot(fileManager: FileManager = .default) -> URL? {
         if let envRoot = ProcessInfo.processInfo.environment["KARTO_REPO_ROOT"]?.trimmingCharacters(in: .whitespacesAndNewlines),
-           !envRoot.isEmpty {
+           (envRoot as NSString).isAbsolutePath {
             let candidate = URL(fileURLWithPath: envRoot, isDirectory: true)
             if isRepoRoot(candidate, fileManager: fileManager) {
                 return candidate
-            }
-        }
-        let searchStarts: [URL] = [
-            URL(fileURLWithPath: fileManager.currentDirectoryPath, isDirectory: true),
-            Bundle.main.bundleURL,
-            URL(fileURLWithPath: #filePath).deletingLastPathComponent(),
-        ]
-        for start in searchStarts {
-            var cur = start.standardizedFileURL
-            for _ in 0..<8 {
-                if isRepoRoot(cur, fileManager: fileManager) {
-                    return cur
-                }
-                let parent = cur.deletingLastPathComponent()
-                if parent.path == cur.path { break }
-                cur = parent
             }
         }
         return nil

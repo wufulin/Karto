@@ -11,7 +11,7 @@
 use crate::brand::{self, PlatformTarget};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashMap};
-use std::sync::OnceLock;
+use std::sync::{Arc, OnceLock, RwLock};
 
 const EMBEDDED_PROFILES_INDEX: &str = include_str!("../../../../design/profiles_index.json");
 
@@ -176,9 +176,8 @@ pub fn generic_badge(platform: PlatformTarget) -> PlatformCompatibilityBadge {
 }
 
 impl CompatibilityCatalog {
-    fn from_json_str(raw_json: &str) -> Self {
-        let parsed: RawProfilesIndex = serde_json::from_str(raw_json)
-            .expect("embedded design/profiles_index.json must be valid JSON");
+    pub(crate) fn parse(raw_json: &str) -> serde_json::Result<Self> {
+        let parsed: RawProfilesIndex = serde_json::from_str(raw_json)?;
         let summary = CompatibilitySummary {
             engine_commit: parsed.engine_commit,
             policy: parsed.policy,
@@ -192,7 +191,7 @@ impl CompatibilityCatalog {
             .into_iter()
             .map(|(k, v)| (k.to_ascii_uppercase(), v))
             .collect();
-        Self { summary, profiles }
+        Ok(Self { summary, profiles })
     }
 
     pub fn summary(&self) -> &CompatibilitySummary {
@@ -280,10 +279,23 @@ impl CompatibilityCatalog {
     }
 }
 
-static CATALOG: OnceLock<CompatibilityCatalog> = OnceLock::new();
+static CATALOG: OnceLock<RwLock<Arc<CompatibilityCatalog>>> = OnceLock::new();
 
-pub fn catalog() -> &'static CompatibilityCatalog {
-    CATALOG.get_or_init(|| CompatibilityCatalog::from_json_str(EMBEDDED_PROFILES_INDEX))
+fn shared() -> &'static RwLock<Arc<CompatibilityCatalog>> {
+    CATALOG.get_or_init(|| RwLock::new(Arc::new(CompatibilityCatalog::parse(EMBEDDED_PROFILES_INDEX).unwrap())))
+}
+
+pub fn use_snapshot(root: Option<&std::path::Path>) -> std::io::Result<()> {
+    let parsed = match root {
+        Some(root) => CompatibilityCatalog::parse(&std::fs::read_to_string(root.join("design/profiles_index.json"))?)?,
+        None => CompatibilityCatalog::parse(EMBEDDED_PROFILES_INDEX)?,
+    };
+    *shared().write().unwrap() = Arc::new(parsed);
+    Ok(())
+}
+
+pub fn catalog() -> Arc<CompatibilityCatalog> {
+    shared().read().unwrap().clone()
 }
 
 pub fn summary() -> CompatibilitySummary {
