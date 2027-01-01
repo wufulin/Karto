@@ -126,7 +126,8 @@ public struct StableUpdate: Sendable {
 
     public init(paths: KartoPaths) {
         let bundle = Bundle.main
-        let resource = Bundle.module.url(forResource: "update-keys", withExtension: "json")!
+        let resource = CompatibilityCatalog.resolveResourceBundle()
+            .url(forResource: "update-keys", withExtension: "json")!
         let trusted = try! JSONDecoder().decode(UpdateKeys.self, from: Data(contentsOf: resource))
         let writable = FileManager.default.isWritableFile(atPath: bundle.bundleURL.path)
         let installed = bundle.bundleIdentifier == BrandConfig.macLauncherBundleID && writable

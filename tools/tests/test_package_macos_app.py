@@ -6,11 +6,13 @@ from __future__ import annotations
 
 import argparse
 import io
+import os
 import plistlib
 import struct
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from pathlib import Path
 from unittest.mock import patch
@@ -277,6 +279,50 @@ class PackageMacOSAppTests(unittest.TestCase):
             nested_dylib.parent.mkdir(parents=True)
             nested_dylib.write_bytes(b"\xcf\xfa\xed\xfe" + b"\x00" * 32)
             self.assertEqual(pkg.find_nested_sign_targets(app), [nested_dylib])
+
+    @unittest.skipUnless(
+        sys.platform == "darwin" and os.environ.get("KARTO_TEST_PACKAGED_LAUNCH") == "1",
+        "requires an interactive macOS session and explicit app launch",
+    )
+    def test_installed_app_launches_without_swiftpm_build_tree(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp).resolve()
+            scratch = root / "build"
+            build = ["swift", "build", "--package-path", str(REPO_ROOT / "frontend"),
+                     "--scratch-path", str(scratch), "--product", "KartoApp", "-c", "release"]
+            subprocess.run(build, check=True, timeout=600)
+            bin_dir = Path(subprocess.check_output([*build, "--show-bin-path"], text=True).strip())
+            self.assertIn(scratch, bin_dir.resolve().parents)
+            app = pkg.assemble_app_bundle(
+                repo_root=REPO_ROOT, bin_dir=bin_dir, stage_dir=root / "installed",
+                display_version="0.0.0-test", plist_version="0.0.0", build_number=10001,
+                generate_icon=False,
+            )
+            pkg.sign_app_bundle(app, sign_identity="-", is_developer_id=False)
+            # SwiftPM embeds the original resource path, masking broken lookup on the build host.
+            scratch.rename(root / "unavailable")
+            data = root / "data"
+            (data / "config").mkdir(parents=True)
+            (data / "config/preferences.json").write_text('{"automaticArtworkMatching":false}')
+            with subprocess.Popen(
+                [app / "Contents/MacOS/KartoApp"], cwd=root,
+                env={**os.environ, "KARTO_DATA_DIR": str(data)},
+            ) as process:
+                try:
+                    # KartoRootView calls bootstrap after the update client has initialized.
+                    deadline = time.monotonic() + 20
+                    while not (data / "saves").is_dir():
+                        self.assertIsNone(process.poll(), "installed app exited before bootstrap")
+                        self.assertLess(time.monotonic(), deadline, "installed app did not bootstrap")
+                        time.sleep(0.1)
+                    self.assertIsNone(process.poll())
+                finally:
+                    if process.poll() is None:
+                        process.terminate()
+                        try:
+                            process.wait(timeout=5)
+                        except subprocess.TimeoutExpired:
+                            process.kill()
 
     def test_finder_drag_path_and_window(self) -> None:
         records = read_finder_records(dmg_layout.finder_layout(b"volume alias"))
