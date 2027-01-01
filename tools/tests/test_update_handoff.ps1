@@ -4,7 +4,8 @@ function Assert-Blocked([scriptblock]$action) {
     try { & $action } catch { return }
     throw 'Expected refusal'
 }
-$dir = [IO.Directory]::CreateTempSubdirectory().FullName
+$dir = Join-Path ([IO.Path]::GetTempPath()) ([guid]::NewGuid().ToString('N'))
+[IO.Directory]::CreateDirectory($dir) | Out-Null
 try {
     $package = Join-Path $dir 'test.exe'
     [IO.File]::WriteAllText($package, 'synthetic')
@@ -26,6 +27,14 @@ try {
     Assert-Blocked { Claim-Update $file $id '1.1.0' $package 1002 }
     Finish-Update $file $id 'cancelled'
     if ((Get-Content $file -Raw | ConvertFrom-Json).phase -ne 'cancelled') { throw 'Cancellation lost' }
+    foreach ($phase in 'installed','failed') {
+        $record | ConvertTo-Json | Set-Content $file
+        Claim-Update $file $id '1.1.0' $package 1002
+        Assert-Blocked { Finish-Update $file ('b' * 32) $phase }
+        Finish-Update $file $id $phase
+        Assert-Blocked { Finish-Update $file $id 'cancelled' }
+        if ((Get-Content $file -Raw | ConvertFrom-Json).phase -ne $phase) { throw 'Outcome lost' }
+    }
     if ([IO.File]::ReadAllText($canary) -ne 'retained') { throw 'Data changed' }
     'Handoff tests passed'
 } finally {
