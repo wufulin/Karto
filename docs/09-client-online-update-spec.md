@@ -235,6 +235,7 @@ flowchart TD
 
 ### 9.2 客户端与安装目录
 
+- macOS 从应用内 `Contents/Resources/Karto_KartoCore.bundle` 加载更新公钥，与兼容目录共用资源定位逻辑。在有图形会话的 Mac 上运行 `KARTO_TEST_PACKAGED_LAUNCH=1 python3 -B -m unittest discover -s tools/tests -p test_package_macos_app.py -v`，用临时构建目录打包并将构建产物移出原路径，再启动隔离数据目录的应用并核对主窗口初始化。此项使用临时签名，正式签名和公证仍须另验。
 - [NSIS](../windows/src-tauri/installer/karto.nsi) 调用[迁移脚本](../windows/src-tauri/installer/migration.ps1)。关闭旧进程后在独立根的全新子目录复制文件、逐一核对摘要，并用 `--karto-install-check` 探测 WebView2。只有这一步成功才切换当前用户卸载登记和原有 Karto 快捷方式。切换中断时重跑安装器，先按 `KartoMigration` 恢复旧入口。复制中断的子目录与旧程序会保留。卸载只移除登记目录内与清单摘要相符的程序文件。多重安装、目录联接、身份不明时需先修复相应安装。MSI 沿用同类型手动安装。
 - [Swift](../frontend/Sources/KartoCore/StableUpdate.swift) 和 [Rust](../windows/crates/karto-core/src/update.rs) 限制索引和清单各 1 MiB、单个安装包 256 MiB。客户端只把验签文件显示在 Finder 或资源管理器，不执行文件，不推断安装成功。断网后重试会复核缓存和固定目标。macOS 还核对团队与公证并写入隔离属性。Windows 按本机签名和实际 Authenticode 状态阻断降级或发布者变化。
 - [共用测试样本](../tools/tests/update-v1.json)只有临时公钥、签名和模拟内容。运行 Python、Swift、Rust 测试及 `pwsh -NoProfile -File tools/tests/test_update_migration.ps1` 可复现离线检查、目标变化、撤回与模拟登记恢复。实际 Windows 11 升级、卸载和重装，双端系统验签、首次手动安装后的下一次检查以及受保护发布演练均须单独留证。离屏渲染和模拟数据不替代这些验收。
