@@ -243,15 +243,31 @@ pub(super) fn install(
     if source.cancelled() {
         return Err(Cancelled);
     }
-    let mut pending = Pending::new(&client, target, id, Utc::now().timestamp());
+    let pending = Pending::new(&client, target, id, Utc::now().timestamp());
+    handoff(
+        dir,
+        pending,
+        || source.cancelled(),
+        || {
+            let _ = plugin.install(bytes);
+        },
+    )
+}
+
+fn handoff(
+    dir: &Path,
+    mut pending: Pending,
+    cancelled: impl FnOnce() -> bool,
+    launch: impl FnOnce(),
+) -> Result<()> {
     pending.persist(dir)?;
-    if source.cancelled() {
+    if cancelled() {
         pending.phase = Phase::Cancelled;
         pending.persist(dir)?;
         return Err(Cancelled);
     }
     // Windows install exits on success. Any return means no confirmed handoff.
-    let _ = plugin.install(bytes);
+    launch();
     pending.phase = Phase::Failed;
     pending.persist(dir)?;
     Err(System)
@@ -336,31 +352,70 @@ mod tests {
             file: serde_json::from_value(manifest["artifacts"]["windows-x64-nsis"].clone())
                 .unwrap(),
         };
+        test_returning_handoff(&target);
         let bytes = fixture["releases"][&target.file.url]
             .as_str()
             .unwrap()
             .as_bytes();
         let restored = restore(app.handle(), &target, &keys, None).unwrap();
         assert!(ACCEPTED_PUBLISHER.is_none());
-        let mut session = Session::default();
-        session.target = Some(target.clone());
+        let mut session = Session {
+            target: Some(target.clone()),
+            ..Session::default()
+        };
         assert!(session.confirmed(Some(&target.id)).is_err());
         session.staged = Some("verified-only.exe".into());
         assert!(session.confirmed(Some(&"another".to_owned())).is_err());
         assert!(session.confirmed(None).is_err());
         assert!(session.confirmed(Some(&target.id)).is_ok());
-
         assert_eq!(restored.target, "windows-x86_64-nsis");
         assert_eq!(restored.download_url.as_str(), target.file.url);
         assert_eq!(restored.version, target.version);
         restored.verify(bytes).unwrap();
         assert!(restored.verify(b"replacement").is_err());
         target.version = "1.2.3".into();
-        assert!(
-            restore(app.handle(), &target, &keys, None).map_or(true, |v| v.verify(bytes).is_err())
-        );
-        target.version = "1.0.0".into();
+        target.file.url = target.file.url.replace("1.0.0", "1.2.3");
+        assert!(restore(app.handle(), &target, &keys, None)
+            .unwrap()
+            .verify(bytes)
+            .is_err());
         target.file.installer_type = "msi".into();
         assert!(restore(app.handle(), &target, &keys, None).is_err());
+    }
+
+    fn test_returning_handoff(target: &Target) {
+        let dir = tempfile::tempdir().unwrap();
+        let client = Client {
+            dir: dir.path().into(),
+            keys: Keys::default(),
+            version: "0.9.0".parse().unwrap(),
+            build: 10001,
+            installer: "nsis".into(),
+            os: "10.0.22621".parse().unwrap(),
+        };
+        for cancelled in [false, true] {
+            let p = Pending::new(&client, target, "a".repeat(32), 1000);
+            let result = handoff(
+                dir.path(),
+                p,
+                || cancelled,
+                || {
+                    assert!(!cancelled);
+                    assert_eq!(
+                        Pending::load(dir.path()).unwrap().unwrap().phase,
+                        Phase::Launching
+                    );
+                },
+            );
+            assert_eq!(result, Err(if cancelled { Cancelled } else { System }));
+            assert_eq!(
+                Pending::load(dir.path()).unwrap().unwrap().phase,
+                if cancelled {
+                    Phase::Cancelled
+                } else {
+                    Phase::Failed
+                }
+            );
+        }
     }
 }
