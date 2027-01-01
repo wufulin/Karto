@@ -173,6 +173,7 @@ impl Contents {
             || text(".upstream-ref")?.trim() != pin
             || text(".engine-id")?.trim() != t.engine_id
             || text("VERSION")?.trim() != t.engine_id
+            || text("dm/android/tools/build_commit")?.trim() != pin
         {
             return Err(Invalid);
         }
@@ -324,6 +325,14 @@ if sys.version_info < (3,12): sys.exit(1)
 for p in list(pathlib.Path('engine/scripts').glob('build_*_from_nsp.py')) + list(pathlib.Path('engine/dm/android/tools').glob('*.py')):
     compile(p.read_bytes(), str(p), 'exec')"#]);
     run(cmd)?;
+    for script in ["build_windows_x64_from_nsp.py", "build_android_from_nsp.py"] {
+        let mut probe = Command::new(python);
+        probe
+            .arg("-B")
+            .arg(root.join("engine/scripts").join(script))
+            .arg("--help");
+        run(probe)?;
+    }
     Ok(())
 }
 

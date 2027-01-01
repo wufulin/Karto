@@ -27,6 +27,9 @@ fn main() -> ExitCode {
     };
 
     let paths=KartoPaths::resolved();
+    let host = if cfg!(target_os = "macos") && matches!(cmd, "compat" | "compat-summary" | "runtime") {
+        karto_core::runtime::MAC
+    } else { karto_core::runtime::WINDOWS };
     let explicit=match cmd {
         "probe"=>args.get(1),
         "plan-export"=>args.get(3),
@@ -35,18 +38,24 @@ fn main() -> ExitCode {
     let source=if let Some(repo)=explicit {
         BuildSource::Development(repo.into())
     } else if matches!(cmd,"probe"|"plan-export"|"compat"|"compat-summary"|"runtime") {
-        match BuildSource::resolve(&paths,env!("CARGO_PKG_VERSION"),false) {
+        match BuildSource::resolve(&paths,host,env!("CARGO_PKG_VERSION")) {
             Ok(s)=>s,
-            Err(e) if paths.root.join("runtimes/windows-x64/active.json").exists() || matches!(cmd,"runtime"|"plan-export")=>{
+            Err(e) if paths.root.join("runtimes").join(host).join("active.json").exists() || matches!(cmd,"runtime"|"plan-export")=>{
                 eprintln!("{e}");return ExitCode::FAILURE;
             }
             Err(_)=>BuildSource::Missing,
         }
     }else{BuildSource::Missing};
-    if let Err(e)=source.select_catalog() {eprintln!("{e}");return ExitCode::FAILURE;}
+    if matches!(cmd,"compat"|"compat-summary"|"probe"|"plan-export"|"runtime") {
+        if let Err(e)=source.select_catalog() {eprintln!("{e}");return ExitCode::FAILURE;}
+    }
     match cmd {
         "runtime"=> {
-            println!("{}",serde_json::to_string_pretty(&source.inspect()).unwrap());
+            if let BuildSource::Managed(s)=&source {
+                println!("{}",serde_json::to_string_pretty(s).unwrap());
+            } else {
+                println!("{}",serde_json::to_string_pretty(&source.inspect()).unwrap());
+            }
             ExitCode::SUCCESS
         }
         "compat" => {

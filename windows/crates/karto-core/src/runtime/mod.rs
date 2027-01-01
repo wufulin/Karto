@@ -338,7 +338,9 @@ impl Store {
             .map_err(|_| State)?;
         for revoked in &feed.revoked_sha256 {
             let path = self.dir.join(revoked);
-            if path.is_file() { fs::remove_file(path)?; }
+            if path.is_file() {
+                fs::remove_file(path)?;
+            }
         }
         drop(writer);
         let target = feed.target.ok_or(Changed)?;

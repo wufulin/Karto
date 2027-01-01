@@ -319,6 +319,8 @@ class PackageMacOSAppTests(unittest.TestCase):
                 display_version="0.0.0-test", plist_version="0.0.0", build_number=10001,
                 generate_icon=False,
             )
+            pkg.embed_runtime_validator(REPO_ROOT, app)
+            self.assertIn(app / "Contents/MacOS/karto-runtime", pkg.find_nested_sign_targets(app))
             pkg.sign_app_bundle(app, sign_identity="-", is_developer_id=False)
             # SwiftPM embeds the original resource path, masking broken lookup on the build host.
             scratch.rename(root / "unavailable")

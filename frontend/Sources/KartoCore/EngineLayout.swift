@@ -5,6 +5,8 @@ import Foundation
 /// without spawning Python, computing the exact same SHA-256 stamp key as `tools/engine.py`.
 public enum EngineSyncState: Sendable, Equatable {
     case upToDate(pin: String, key: String, patchCount: Int)
+    case managed(engineId: String, runtime: String, catalog: String)
+    case missingRuntime
     case missingEngine(pin: String)
     case missingStamp(pin: String)
     case pinMoved(expected: String, actual: String)
@@ -13,6 +15,7 @@ public enum EngineSyncState: Sendable, Equatable {
 
     public var isReady: Bool {
         if case .upToDate = self { return true }
+        if case .managed = self { return true }
         return false
     }
 
@@ -22,6 +25,10 @@ public enum EngineSyncState: Sendable, Equatable {
             return count == 0
                 ? L("引擎已同步（\(pin.prefix(12))）", "Engine synced (\(pin.prefix(12)))")
                 : L("引擎已同步（\(pin.prefix(12)) + \(count) 个补丁）", "Engine synced (\(pin.prefix(12)) + \(count) patch(es))")
+        case .managed(let id, let runtime, let catalog):
+            return L("运行时 \(runtime) · 目录 \(catalog) · \(id)", "Runtime \(runtime) · Catalog \(catalog) · \(id)")
+        case .missingRuntime:
+            return L("请下载或修复 Karto 运行时", "Download or repair the Karto runtime")
         case .missingEngine(let pin):
             return L("尚未拉取引擎（目标提交 \(pin.prefix(12))）", "Engine not synced yet (target \(pin.prefix(12)))")
         case .missingStamp:

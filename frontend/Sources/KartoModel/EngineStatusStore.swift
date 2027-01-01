@@ -72,7 +72,7 @@ public final class EngineStatusStore: ObservableObject {
         } else if let root = repoRoot {
             syncState = EngineLayout.inspect(repoRoot: root)
         } else {
-            syncState = .invalidRepository(reason: L("请下载或修复 Karto 运行时", "Download or repair the Karto runtime"))
+            syncState = .missingRuntime
         }
 
         if fileManager.fileExists(atPath: paths.prodKeysFile.path) {

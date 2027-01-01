@@ -30,7 +30,9 @@ pub(super) fn validate(root: &Path, t: &Target) -> Result<()> {
     if summary["totalProfiles"] != profiles.len()
         || summary["switch1Profiles"] != sw1
         || summary["switch2Profiles"] != profiles.len() - sw1
-        || !index["labels"].is_object()
+        || !index["labels"]
+            .as_object()
+            .is_some_and(|m| m.values().all(Value::is_string))
     {
         return Err(Invalid);
     }
@@ -59,7 +61,8 @@ pub(super) fn validate(root: &Path, t: &Target) -> Result<()> {
             }
             if playable {
                 let proof = &evidence[id];
-                if entry["device"] != proof["device"]
+                if entry["note"] != proof["note"]
+                    || entry["device"] != proof["device"]
                     || entry["report"] != proof["report"]
                     || !entry["report"].as_str().is_some_and(|s| {
                         s.starts_with("docs/reviews/") && s.ends_with(".md") && !s.contains("..")

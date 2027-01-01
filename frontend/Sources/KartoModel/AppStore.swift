@@ -92,7 +92,7 @@ public final class AppStore: ObservableObject {
         self.engineStatus.onRuntimeChanged = { [weak self] in
             guard let self else { return }
             self.exportSession.lastToolchain = nil
-            self.library.refreshCompatibilityAndArtifacts(engineRoot: self.engineStatus.engineDirectory)
+            self.library.refreshRuntimeCompatibility()
             self.objectWillChange.send()
         }
         self.exportSession.bindCallbacks(
