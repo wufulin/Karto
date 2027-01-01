@@ -12,6 +12,8 @@ use std::{
     path::{Path, PathBuf},
 };
 
+pub mod install;
+
 pub const FEED: &str = "https://wufulin.github.io/Karto/updates/v1/stable.json";
 pub const RELEASE: &str = "https://github.com/wufulin/Karto/releases/download/v";
 pub const META_LIMIT: usize = 1024 * 1024;
@@ -142,16 +144,33 @@ pub struct Target {
     pub file: Artifact,
 }
 impl Target {
-    pub fn verify(&self, keys: &Keys, bytes: &[u8]) -> Result<()> {
+    pub fn can_install(&self, installed: &str, accepted: bool, native_x64: bool) -> bool {
+        accepted
+            && native_x64
+            && installed == "nsis"
+            && self.file.platform == "windows-x64"
+            && self.file.installer_type == "nsis"
+            && self.file.system_signature == "signed"
+    }
+
+    pub fn tauri_signature<'a>(&'a self, keys: &'a Keys) -> Result<(&'a str, &'a str)> {
         let s = &self.file.signature;
-        if bytes.len() != self.file.size || hash(bytes) != self.file.sha256 || s.kind != "tauri" {
+        if s.kind != "tauri" {
             return Err(Invalid);
         }
         let key = keys
             .get("tauri")
             .and_then(|k| k.get(&s.key_id))
             .ok_or(Invalid)?;
-        verify_tauri(bytes, key, &self.version, &s.value)
+        Ok((key, &s.value))
+    }
+
+    pub fn verify(&self, keys: &Keys, bytes: &[u8]) -> Result<()> {
+        if bytes.len() != self.file.size || hash(bytes) != self.file.sha256 {
+            return Err(Invalid);
+        }
+        let (key, value) = self.tauri_signature(keys)?;
+        verify_tauri(bytes, key, &self.version, value)
     }
 }
 pub fn verify_tauri(bytes: &[u8], key: &str, version: &str, value: &str) -> Result<()> {

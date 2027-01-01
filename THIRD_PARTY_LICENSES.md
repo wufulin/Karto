@@ -37,7 +37,10 @@ The project is licensed under the [MIT License](LICENSE). The table below lists 
 | Boost (headers only) | [boostorg/boost](https://github.com/boostorg/boost) | BSL-1.0 | Header-only containers/ICL required at build time by `dynarmic` (fetched into user toolchain dir on demand) |
 | llvm-mingw | [mstorsjo/llvm-mingw](https://github.com/mstorsjo/llvm-mingw) | ISC / Apache-2.0 WITH LLVM-exception | Portable `x86_64-w64-mingw32` Clang + LLD + winpthreads toolchain for building `dm/windows_x64` on Windows 11 x64 |
 | ed25519-dalek 2.2.0 | [dalek-cryptography](https://github.com/dalek-cryptography/curve25519-dalek) | BSD-3-Clause | Verify signed channels and manifests |
-| minisign-verify 0.2.4 | [minisign-verify](https://github.com/jedisct1/rust-minisign-verify) | MIT | Verify Tauri installer signatures and signed versions |
+| tauri-plugin-updater 2.14.1 | [Tauri plugins](https://github.com/tauri-apps/plugins-workspace/tree/v2/plugins/updater) | MIT (elected) | Native Windows NSIS restore, verification and install |
+| reqwest, tokio, tokio-macros, hyper-tls, tokio-native-tls, rustls-pki-types | [reqwest](https://github.com/seanmonstar/reqwest), [Tokio](https://github.com/tokio-rs/tokio), [Windows dependency lock](windows/Cargo.lock) | MIT (elected) | HTTPS, redirect restrictions and cancellation |
+| windows-sys, uuid | [windows-rs](https://github.com/microsoft/windows-rs), [uuid](https://github.com/uuid-rs/uuid) | MIT (elected) | Native architecture, session mutex and transaction identifiers |
+| minisign-verify 0.2.4 and 0.3.2 | [minisign-verify](https://github.com/jedisct1/rust-minisign-verify) | MIT | Verify Tauri installer signatures and signed versions |
 | ureq, native-tls | [ureq](https://github.com/algesten/ureq), [native-tls](https://github.com/rust-native-tls/rust-native-tls) | MIT (elected) | HTTPS in the native Windows host |
 | base64, semver, fs2, tempfile | [crates.io](https://crates.io/) | MIT (elected) | Encoding, version ordering, disk capacity and atomic staging |
 | Tauri 2 (and Rust crates: serde, serde_json, sha2, zip, thiserror, chrono) | [tauri-apps/tauri](https://github.com/tauri-apps/tauri) | MIT OR Apache-2.0 | Windows 11 x64 launcher shell & cross-platform Rust core (`windows/`, D-009) |

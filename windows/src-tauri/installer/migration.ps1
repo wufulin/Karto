@@ -1,6 +1,6 @@
 # MIT. Runs as current user in 64-bit Windows PowerShell. No old uninstaller is executed.
-param([ValidateSet('Plan','Install','Remove','Identify','Test')]$Mode,
-      [string]$Destination, [string]$Version, [string]$Publisher)
+param([ValidateSet('Plan','Install','Remove','Identify','Test','Cancel','Fail')]$Mode,
+      [string]$Destination, [string]$Version, [string]$Publisher, [int]$SetupPid, [string]$Package, [string]$Updating)
 $ErrorActionPreference = 'Stop'
 # Setup runs in a dedicated Windows PowerShell process. Do not load PowerShell 7
 # modules inherited from the invoking shell (notably Microsoft.PowerShell.Utility).
@@ -204,11 +204,61 @@ function Switch-Entry($root, $dir, $old, $hashes) {
     $reg.Flush()
 }
 
+function Save-Update($file, $record) {
+    $tmp = "$file.$([guid]::NewGuid().ToString('N'))"
+    [IO.File]::WriteAllText($tmp, ($record | ConvertTo-Json -Compress), [Text.UTF8Encoding]::new($false))
+    [IO.File]::Replace($tmp, $file, [NullString]::Value)
+}
+
+function Claim-Update($file, $id, $version, $package, $now) {
+    $record = [IO.File]::ReadAllText($file) | ConvertFrom-Json
+    if ($id -cnotmatch '^[0-9a-f]{32}$' -or $record.transaction -cne $id -or
+        $record.phase -cne 'launching' -or $record.installer -cne 'nsis' -or
+        $record.target -cne $version -or $now -lt $record.started -or
+        ($now - $record.started) -gt 120 -or
+        (Get-FileHash -LiteralPath $package -ErrorAction Stop).Hash -ne $record.sha256) {
+        throw 'Expired or unmatched update. Check again in Karto.'
+    }
+    $record.phase = 'applying'
+    Save-Update $file $record
+}
+
+function Finish-Update($file, $id, $phase) {
+    $record = [IO.File]::ReadAllText($file) | ConvertFrom-Json
+    if ($record.transaction -cne $id -or $record.phase -cne 'applying') {
+        throw 'Installation transaction changed.'
+    }
+    $record.phase = $phase
+    Save-Update $file $record
+}
+
 if ($Mode -eq 'Test') { return }
 $guard = New-Object Threading.Mutex($false, 'Local\app.karto.win.setup')
 try {
     try { $held = $guard.WaitOne(0) } catch [Threading.AbandonedMutexException] { $held = $true }
     if (!$held) { throw 'Setup already running.' }
+    # Pin the same kernel object until this helper exits, even if NSIS dies.
+    if ($Mode -ne 'Identify') {
+        $session = [Threading.Mutex]::OpenExisting('Global\app.karto.win.session')
+        if ($SetupPid -le 0 -or !(Get-Process -Id $SetupPid -ErrorAction SilentlyContinue)) {
+            throw 'Setup interrupted.'
+        }
+        $claim = "$PSScriptRoot\claim.txt"
+        if ($Updating -eq '1') {
+            $id = [IO.File]::ReadAllText($claim, [Text.Encoding]::Unicode)
+            $pending = Safe-Path "$env:LOCALAPPDATA\Karto\updates\pending-install.json"
+            if ($Mode -eq 'Plan') {
+                Claim-Update $pending $id $Version $Package ([DateTimeOffset]::UtcNow.ToUnixTimeSeconds())
+            } elseif ($Mode -in 'Cancel','Fail') {
+                $phase = if ($Mode -eq 'Cancel') { 'cancelled' } else { 'failed' }
+                Finish-Update $pending $id $phase
+                exit 0
+            }
+            $record = [IO.File]::ReadAllText($pending) | ConvertFrom-Json
+            if ($record.transaction -cne $id -or $record.phase -cne 'applying') { throw 'Invalid handoff.' }
+        }
+    }
+    if ($Mode -in 'Cancel','Fail') { throw 'No installation transaction.' }
     $build = Get-ItemPropertyValue 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion' -Name CurrentBuildNumber
     if ($env:PROCESSOR_ARCHITECTURE -ne 'AMD64' -or [int]$build -lt 22000) {
         throw 'Requires Windows 11 x64.'
@@ -242,6 +292,13 @@ try {
         [Console]::Write($old.kind)
         exit 0
     }
+    if ($record) {
+        if ($old.kind -ne 'nsis' -or $reg.GetValue('DisplayVersion') -cne $record.source -or
+            !$reg.GetValue('KartoFiles') -or !$reg.GetValue('KartoRoot') -or
+            ($Mode -eq 'Install' -and $target -ne $old.root)) { throw 'Installation identity changed.' }
+        Choose-Root $old.root $default $null $dataRoots | Out-Null
+        $target = $old.root
+    }
     if ($old.kind -eq 'msi') { throw 'Use the MSI installer for this installation.' }
     if (Get-Process -Name karto-win -ErrorAction SilentlyContinue) { throw 'Finish exports and quit Karto before setup.' }
     if ($old) { Remove-RetiredInstall }
@@ -272,11 +329,17 @@ try {
         }
     } else {
         Install-Entry $target $old
+        if ($record) { Finish-Update $pending $id 'installed' }
     }
 } catch {
-    [Console]::Write($_.Exception.Message)
+    $message = $_.Exception.Message
+    if ($pending -and $id) {
+        try { Finish-Update $pending $id 'failed' } catch {}
+    }
+    [Console]::Write($message)
     exit 1
 } finally {
     if ($held) { $guard.ReleaseMutex() }
     $guard.Dispose()
+    if ($session) { $session.Dispose() }
 }

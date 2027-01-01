@@ -99,6 +99,15 @@ LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING
 NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS
 SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
+  - tauri-plugin-updater, Copyright (c) 2017 - Present Tauri Apps Contributors
+  - reqwest, Copyright (c) 2016-2026 Sean McArthur
+  - hyper-tls, Copyright (c) 2017 Sean McArthur
+  - tokio and tokio-macros, Copyright (c) Tokio Contributors
+  - tokio-native-tls, Copyright (c) 2019 Tokio Contributors
+  - rustls-pki-types, Copyright (c) 2023 Dirkjan Ochtman
+  - uuid, Copyright (c) 2014 The Rust Project Developers
+    Copyright (c) 2018 Ashley Mannix, Christopher Armstrong, Dylan DPC, Hunar Roop Kahlon
+  - windows-sys, Copyright (c) Microsoft Corporation
   - fs2, Copyright (c) 2015 The Rust Project Developers
   - ureq, Copyright (c) 2019 Martin Algesten
   - native-tls, Copyright (c) 2016 The rust-native-tls Developers
@@ -106,7 +115,7 @@ SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
   - base64, Copyright (c) 2015 Alice Maz
   - semver, MIT
   - minisign-verify
-Copyright (c) 2019-2025 Frank Denis
+Copyright (c) 2019-2026 Frank Denis
 
 Permission is hereby granted, free of charge, to any
 person obtaining a copy of this software and associated

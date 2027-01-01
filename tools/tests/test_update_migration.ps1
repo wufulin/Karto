@@ -132,3 +132,10 @@ try {
 } finally {
     if (Test-Path $root) { Remove-Item -LiteralPath $root -Recurse -Force }
 }
+
+# Exercise both sides of the same installer handoff in the Windows update suite.
+& (Join-Path $PSScriptRoot 'test_update_handoff.ps1')
+node --test (Join-Path $PSScriptRoot 'update-card.mjs')
+if ($LASTEXITCODE -ne 0) { throw 'Update card tests failed' }
+cargo test --locked --manifest-path (Join-Path $PSScriptRoot '../../windows/Cargo.toml') -p karto-win
+if ($LASTEXITCODE -ne 0) { throw 'Native update tests failed' }
