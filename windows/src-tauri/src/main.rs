@@ -2,6 +2,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod commands;
+mod coordinator;
 mod runner;
 mod updates;
 
@@ -13,6 +14,7 @@ fn main() {
     }
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .manage(AppState::discover())
         .manage(updates::Updates::default())
         .invoke_handler(tauri::generate_handler![

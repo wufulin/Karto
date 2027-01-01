@@ -1,3 +1,4 @@
+mod nsis;
 use crate::commands::AppState;
 use chrono::Utc;
 use karto_core::update::{self, Client, Error::*, Localized, Notice, Result, Source, Target};
@@ -13,7 +14,8 @@ use std::{
     },
     time::{Duration, Instant},
 };
-use tauri::{AppHandle, Manager};
+use tauri::{AppHandle, Emitter, Manager};
+use update::install::Outcome;
 
 #[derive(Default)]
 pub struct Updates {
@@ -23,8 +25,20 @@ pub struct Updates {
 #[derive(Default)]
 struct Session {
     target: Option<Target>,
+    staged: Option<PathBuf>,
     notices: Vec<Notice>,
 }
+impl Session {
+    fn confirmed(&self, id: Option<&String>) -> Result<(&Target, &Path)> {
+        let target = self
+            .target
+            .as_ref()
+            .filter(|t| Some(&t.id) == id)
+            .ok_or(Changed)?;
+        Ok((target, self.staged.as_deref().ok_or(Unsupported)?))
+    }
+}
+
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct View {
@@ -33,6 +47,9 @@ pub struct View {
     notices: Vec<Notice>,
     target: Option<Preview>,
     ready: bool,
+    installable: bool,
+    busy: bool,
+    recovery: Option<Outcome>,
 }
 #[derive(Serialize)]
 struct Preview {
@@ -63,6 +80,10 @@ fn powershell(script: &str, path: &Path) -> Result<String> {
             std::env::current_exe().map_err(|_| System)?,
         )
         .env("KARTO_UPDATE_PATH", path)
+        .env(
+            "KARTO_EXPECTED_SIGNER",
+            nsis::ACCEPTED_PUBLISHER.unwrap_or_default(),
+        )
         .stdout(Stdio::piped())
         .stderr(Stdio::null())
         .spawn()
@@ -87,7 +108,7 @@ fn client(app: &AppHandle, dir: PathBuf) -> Result<Client> {
     let build = option_env!("KARTO_BUILD_NUMBER")
         .and_then(|v| v.parse().ok())
         .ok_or(Unsupported)?;
-    if !cfg!(all(windows, target_arch = "x86_64")) || keys["channel"].is_empty() {
+    if !nsis::native_x64() || keys["channel"].is_empty() {
         return Err(Unsupported);
     }
     let exe = std::env::current_exe().map_err(|_| System)?;
@@ -123,12 +144,40 @@ fn client(app: &AppHandle, dir: PathBuf) -> Result<Client> {
         os,
     })
 }
-struct Transport<'a>(&'a AtomicBool);
+struct Transport<'a> {
+    cancel: &'a AtomicBool,
+    plugin: Option<tauri_plugin_updater::Update>,
+    app: &'a AppHandle,
+    last_progress: Instant,
+}
+
+impl Transport<'_> {
+    fn progress(&mut self, bytes: usize, limit: usize) {
+        if bytes <= limit
+            && (bytes == limit || self.last_progress.elapsed() >= Duration::from_millis(200))
+        {
+            let _ = self.app.emit("karto://update-progress", bytes);
+            self.last_progress = Instant::now();
+        }
+    }
+}
 impl Source for Transport<'_> {
     fn cancelled(&self) -> bool {
-        self.0.load(Ordering::SeqCst)
+        self.cancel.load(Ordering::SeqCst)
     }
     fn get(&mut self, url: &str, limit: usize) -> Result<Vec<u8>> {
+        if self
+            .plugin
+            .as_ref()
+            .is_some_and(|p| p.download_url.as_str() == url)
+        {
+            let plugin = self.plugin.take().ok_or(Invalid)?;
+            let result = nsis::download(&plugin, limit, self.cancel, |bytes| {
+                self.progress(bytes, limit)
+            });
+            self.plugin = Some(plugin);
+            return result;
+        }
         let agent = ureq::builder()
             .tls_connector(Arc::new(
                 native_tls::TlsConnector::new().map_err(|_| Network)?,
@@ -179,7 +228,10 @@ impl Source for Transport<'_> {
                 if bytes.len() + n > limit {
                     return Err(Invalid);
                 }
-                bytes.extend_from_slice(&buf[..n])
+                bytes.extend_from_slice(&buf[..n]);
+                if url.ends_with(".exe") || url.ends_with(".msi") {
+                    self.progress(bytes.len(), limit);
+                }
             }
         }
         Err(Invalid)
@@ -248,9 +300,17 @@ fn run(app: &AppHandle, action: &str, id: Option<String>) -> Result<Option<View>
         .map_err(|_| State)?;
     lock.try_lock().map_err(|_| Busy)?;
     let mut prefs = update::preference(&dir)?;
-    let mut source = Transport(&state.cancel);
+    let mut source = Transport {
+        cancel: &state.cancel,
+        plugin: None,
+        app,
+        last_progress: Instant::now(),
+    };
+    let mut recovery = None;
+    let mut busy = false;
     let mut ready = false;
     match action {
+        "recover" => recovery = nsis::recover(app, &dir)?,
         "status" => {}
         "enable" | "disable" | "skip" | "dismiss" => {
             match action {
@@ -262,6 +322,7 @@ fn run(app: &AppHandle, action: &str, id: Option<String>) -> Result<Option<View>
                         .filter(|t| Some(&t.id) == id.as_ref())
                         .ok_or(Changed)?;
                     prefs.skipped_version = Some(target.version.clone());
+                    session.staged = None;
                 }
                 _ => {
                     for notice in &session.notices {
@@ -302,7 +363,16 @@ fn run(app: &AppHandle, action: &str, id: Option<String>) -> Result<Option<View>
             session.target = offer.target;
             session.notices = offer.notices;
         }
+        "install" => {
+            let (target, path) = session.confirmed(id.as_ref())?;
+            let result = nsis::install(app, &dir, target, path, &mut source);
+            if !matches!(result, Err(Busy | Cancelled | Network)) {
+                session.staged = None;
+            }
+            result?;
+        }
         "download" => {
+            session.staged = None;
             let target = session
                 .target
                 .as_ref()
@@ -312,16 +382,26 @@ fn run(app: &AppHandle, action: &str, id: Option<String>) -> Result<Option<View>
             if client.installer != target.file.installer_type {
                 return Err(Changed);
             }
+            if nsis::eligible(&client, target) {
+                source.plugin = Some(nsis::restore(app, target, &client.keys, None)?);
+            }
             match client.download(&mut source, target) {
                 Ok(path) => {
-                    if data.runner.running() {
-                        return Err(Busy);
+                    busy = data.runner.running() || crate::coordinator::try_session().is_err();
+                    if let Some(plugin) = &source.plugin {
+                        nsis::verified_bytes(&path, target, &client.keys, plugin)?;
+                        session.staged = Some(path);
+                    } else if !busy {
+                        Command::new(windows_tool("explorer.exe"))
+                            .arg("/select,")
+                            .arg(path)
+                            .spawn()
+                            .map_err(|_| System)?;
                     }
-                    Command::new(windows_tool("explorer.exe"))
-                        .arg("/select,")
-                        .arg(path)
-                        .spawn()
-                        .map_err(|_| System)?;
+                    if source.cancelled() {
+                        session.staged = None;
+                        return Err(Cancelled);
+                    }
                     ready = true;
                 }
                 Err(e) => {
@@ -339,6 +419,9 @@ fn run(app: &AppHandle, action: &str, id: Option<String>) -> Result<Option<View>
         auto_check: prefs.auto_check.unwrap_or(true),
         notices: session.notices.clone(),
         ready,
+        installable: session.staged.is_some(),
+        busy,
+        recovery,
         target: session.target.as_ref().map(|t| Preview {
             id: t.id.clone(),
             version: t.version.clone(),

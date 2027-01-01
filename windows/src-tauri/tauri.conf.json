@@ -6,6 +6,9 @@
   "build": {
     "frontendDist": "../ui"
   },
+  "plugins": {
+    "updater": { "pubkey": "", "requireSignedVersion": true }
+  },
   "app": {
     "withGlobalTauri": true,
     "windows": [

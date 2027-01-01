@@ -15,7 +15,11 @@ use tauri::{AppHandle, Emitter};
 pub const BUILD_EVENT_CHANNEL: &str = "karto://build-event";
 
 #[derive(Debug, Clone, Serialize)]
-#[serde(tag = "event", rename_all = "camelCase", rename_all_fields = "camelCase")]
+#[serde(
+    tag = "event",
+    rename_all = "camelCase",
+    rename_all_fields = "camelCase"
+)]
 pub enum BuildStreamEvent {
     Started {
         session_id: String,
@@ -48,7 +52,8 @@ pub enum BuildStreamEvent {
     },
 }
 
-struct RunGuard {
+pub struct RunGuard {
+    _lease: crate::coordinator::Lease,
     is_running: Arc<AtomicBool>,
     active_pid: Arc<AtomicU32>,
 }
@@ -82,55 +87,67 @@ impl ActiveBuildController {
         true
     }
 
-    pub fn spawn_planned_queue(
-        &self,
-        app: AppHandle,
-        session_id: String,
-        title_id: String,
-        plans: Vec<PlannedCommand>,
-    ) -> Result<(), String> {
+    pub fn reserve(&self) -> Result<RunGuard, String> {
+        let lease = crate::coordinator::try_runtime_switch()?;
         if self
             .is_running
             .compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst)
             .is_err()
         {
-            return Err(t("已有出包任务正在进行中，请先等待完成或取消", "An export job is already running. Wait for it to finish or cancel it first.").into());
+            return Err(t(
+                "已有出包任务正在进行中，请先等待完成或取消",
+                "An export job is already running. Wait for it to finish or cancel it first.",
+            )
+            .into());
         }
         self.cancelled.store(false, Ordering::SeqCst);
-        let guard = RunGuard {
+        Ok(RunGuard {
+            _lease: lease,
             is_running: Arc::clone(&self.is_running),
             active_pid: Arc::clone(&self.active_pid),
-        };
+        })
+    }
+
+    pub fn spawn_planned_queue(
+        &self,
+        guard: RunGuard,
+        app: AppHandle,
+        session_id: String,
+        title_id: String,
+        plans: Vec<PlannedCommand>,
+    ) -> Result<(), String> {
         let active_pid = Arc::clone(&self.active_pid);
         let cancelled = Arc::clone(&self.cancelled);
 
-        std::thread::spawn(move || {
-            let _guard = guard;
-            for plan in plans {
-                if cancelled.load(Ordering::SeqCst) {
-                    let _ = app.emit(
-                        BUILD_EVENT_CHANNEL,
-                        BuildStreamEvent::Cancelled {
-                            session_id: session_id.clone(),
-                            title_id: title_id.clone(),
-                            platform: plan.platform,
-                        },
+        std::thread::Builder::new()
+            .spawn(move || {
+                let _guard = guard;
+                for plan in plans {
+                    if cancelled.load(Ordering::SeqCst) {
+                        let _ = app.emit(
+                            BUILD_EVENT_CHANNEL,
+                            BuildStreamEvent::Cancelled {
+                                session_id: session_id.clone(),
+                                title_id: title_id.clone(),
+                                platform: plan.platform,
+                            },
+                        );
+                        break;
+                    }
+                    let ok = run_single_plan(
+                        &app,
+                        &session_id,
+                        &title_id,
+                        &plan,
+                        &active_pid,
+                        &cancelled,
                     );
-                    break;
+                    if !ok {
+                        break;
+                    }
                 }
-                let ok = run_single_plan(
-                    &app,
-                    &session_id,
-                    &title_id,
-                    &plan,
-                    &active_pid,
-                    &cancelled,
-                );
-                if !ok {
-                    break;
-                }
-            }
-        });
+            })
+            .map_err(|err| err.to_string())?;
         Ok(())
     }
 }
@@ -187,6 +204,9 @@ fn run_single_plan(
     };
 
     active_pid.store(child.id(), Ordering::SeqCst);
+    if cancelled.load(Ordering::SeqCst) {
+        terminate_process_tree(child.id());
+    }
     let mut logs: Vec<String> = Vec::new();
     let mut last_milestone = ExportMilestoneKind::CheckProfileAndExtract;
 

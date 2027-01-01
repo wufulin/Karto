@@ -393,6 +393,7 @@ pub fn start_export_session(
     request: WindowsExportRequest,
     session_id: Option<String>,
 ) -> Result<Vec<PlannedCommand>, String> {
+    let guard = state.runner.reserve()?;
     if request.platforms.contains(&PlatformTarget::Android)
         && !keystore::current_status(&state.paths).can_proceed_with_android_export
     {
@@ -433,7 +434,7 @@ pub fn start_export_session(
         });
     state
         .runner
-        .spawn_planned_queue(app, sid, request.title_id.clone(), plans.clone())?;
+        .spawn_planned_queue(guard, app, sid, request.title_id.clone(), plans.clone())?;
     Ok(plans)
 }
 

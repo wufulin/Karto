@@ -73,6 +73,45 @@ fn fixture(kind: &str) -> (tempfile::TempDir, Client, Local) {
 }
 
 #[test]
+fn nsis_requires_accepted_native_identity_and_signed_target() {
+    for kind in ["nsis", "msi"] {
+        let (_dir, c, mut s) = fixture(kind);
+        let mut t = c.check(&mut s, Utc::now()).unwrap().target.unwrap();
+        assert!(!t.can_install(kind, true, true));
+        t.file.system_signature = "signed".into();
+        assert!(!t.can_install(kind, false, true));
+        assert!(!t.can_install(kind, true, false));
+        assert!(!t.can_install("unknown", true, true));
+        assert_eq!(t.can_install(kind, true, true), kind == "nsis");
+    }
+}
+
+#[test]
+fn interrupted_handoff_never_infers_success_from_version_alone() {
+    use install::{Outcome, Pending, Phase};
+    let (dir, c, mut s) = fixture("nsis");
+    let t = c.check(&mut s, Utc::now()).unwrap().target.unwrap();
+    let mut p = Pending::new(&c, &t, "a".repeat(32), 1000);
+    p.persist(dir.path()).unwrap();
+    assert_eq!(Pending::load(dir.path()).unwrap().unwrap(), p);
+    assert!(p.waiting(1119));
+    assert!(!p.waiting(1121));
+    let result = |p: &Pending| p.outcome(&t.version, t.build, true);
+    assert_eq!(result(&p), Outcome::Failed);
+    p.phase = Phase::Cancelled;
+    assert_eq!(result(&p), Outcome::Cancelled);
+    p.phase = Phase::Applying;
+    assert_eq!(result(&p), Outcome::Failed);
+    p.phase = Phase::Installed;
+    assert_eq!(p.outcome(&t.version, t.build, false), Outcome::Failed);
+    assert_eq!(p.outcome(&t.version, t.build + 1, true), Outcome::Failed);
+    assert_eq!(p.outcome("0.9.0", t.build, true), Outcome::Failed);
+    assert_eq!(result(&p), Outcome::Success);
+    fs::write(dir.path().join("pending-install.json"), b"{").unwrap();
+    assert_eq!(Pending::load(dir.path()), Err(Error::State));
+}
+
+#[test]
 fn manual_same_installer_bound_through_refresh() {
     for kind in ["nsis", "msi"] {
         let (_dir, c, mut s) = fixture(kind);
