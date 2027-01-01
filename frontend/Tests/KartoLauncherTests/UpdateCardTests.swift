@@ -70,6 +70,12 @@ final class UpdateCardTests: XCTestCase {
         for _ in 0..<500 where updates.phase == .downloading { try await Task.sleep(for: .milliseconds(10)) }
         XCTAssertEqual(updates.phase, .ready)
         try capture("ready")
+        updates.showInstall(.confirm)
+        try capture("restart")
+        updates.showInstall(.unresolved)
+        try capture("recovery")
+        updates.showInstall(.blocked)
+        try capture("blocked")
         updates.dismiss(skip: true)
         XCTAssertEqual(try client.preferences().skippedVersion, "1.0.0")
         XCTAssertEqual(try client.preferences().seenNoticeIDs, ["nmacos-arm64"])

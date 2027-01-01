@@ -85,6 +85,7 @@ struct Artifact: Decodable, Equatable, Sendable {
     let platform, installerType, minOs, url, sha256, systemSignature: String
     let size: Int
     let signature: Signature
+    let sparkle: SparkleMetadata?
 }
 
 protocol UpdateSource: Sendable {
@@ -108,7 +109,7 @@ public struct UpdatePreferences: Codable, Sendable {
     public init() {}
 }
 
-private struct Revision: Codable {
+private struct Revision: Codable, Equatable {
     let revision: Int
     let sha256: String
 }
@@ -286,24 +287,29 @@ public struct StableUpdate: Sendable {
         guard file.systemSignature == "notarized",
               try ReleaseVersion(file.minOs) <= ReleaseVersion("\(os.majorVersion).\(os.minorVersion).\(os.patchVersion)")
         else { throw UpdateError.system }
+        // Another instance may have observed a withdrawal while we fetched the manifest.
+        try locked {
+            guard try read("revision.json") == revision, index.expiresAt > clock() else { throw UpdateError.changed }
+        }
         if !index.revokedSha256.contains(file.sha256) {
             offer.target = UpdateTarget(id: id, version: next, build: manifest.buildNumber, notes: manifest.notes, file: file)
         }
         return offer
     }
 
+    func recheck(_ confirmed: UpdateTarget) async throws {
+        try Task.checkCancellation()
+        guard try await resolve().target == confirmed else { throw UpdateError.changed }
+        try Task.checkCancellation()
+    }
+
     public func download(_ confirmed: UpdateTarget) async throws -> URL {
-        func recheck() async throws {
-            try Task.checkCancellation()
-            guard try await resolve().target == confirmed else { throw UpdateError.changed }
-            try Task.checkCancellation()
-        }
         let file = confirmed.file
         func verifyFile(_ data: Data) throws {
             guard data.count == file.size, Self.hash(data) == file.sha256 else { throw UpdateError.invalid }
             try verify(data, file.signature.value, "dmg", file.signature.keyId)
         }
-        try await recheck()
+        try await recheck(confirmed)
         let path = cache(file.sha256)
         if !FileManager.default.fileExists(atPath: path.path) {
             if let available = try source.availableSpace(directory), available < file.size {
@@ -331,7 +337,7 @@ public struct StableUpdate: Sendable {
             try? discard(path)
             throw error
         }
-        try await recheck()
+        try await recheck(confirmed)
         do { try verifyCache() }
         catch {
             try? discard(path)

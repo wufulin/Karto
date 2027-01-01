@@ -211,7 +211,9 @@ python3 -B tools/build_site.py "$work/release.json" "$work/Karto"
 
 ## 11. 桌面客户端在线更新（U0、U1 待验收）
 
-[决策 D-019](05-decision-log.md) 在现有 D-017 自动发版流程之后增加独立的推送步骤。官网仍可展示最新正式版，macOS 和 Windows 启动器仅接受签名频道已放行的固定版本。客户端在下载前和显示已验证文件前复核用户确认的目标。出包期间可以下载，出包结束后才能显示文件。用户自行退出并安装，原地安装的进程间互斥留到 U2、U3。离线检查失败不影响已有功能。
+[决策 D-019](05-decision-log.md) 在现有 D-017 自动发版流程之后增加独立的推送步骤。官网仍可展示最新正式版，macOS 和 Windows 启动器仅接受签名频道已放行的固定版本。客户端在下载前和显示已验证文件前复核用户确认的目标。出包期间可以下载，出包结束后才能显示文件。生产环境仍由用户自行退出并安装。离线检查失败不影响已有功能。
+
+macOS 仅由 `KartoApp` 链接 Sparkle 2.11.0。应用层把签名 appcast 和已确认的 DMG 交给框架，负责确认、退出和重启。[原生协调器](../frontend/Sources/KartoCore/OperationCoordinator.swift)通过 `updates/operations.lock` 串行化整个出包会话、安装与运行时切换。安装交接由独立的 `pending-install.json` 跨进程保护。确认重启身份前，旧版和第二实例均不能开始新的写操作。GU3 未签收，普通构建不启动框架更新器。
 
 Swift 和 Rust 共用按用途划分的[公钥表](../frontend/Sources/KartoCore/Resources/update-keys.json)。未配置公钥时不发起更新请求。各端把偏好、最高修订号和验签缓存单独写入应用数据根下的 `updates/`。Windows 的[安装器](../windows/src-tauri/installer/karto.nsi)先在独立目录验证新程序，再切换登记和快捷方式。详见 [09 客户端在线更新规范](09-client-online-update-spec.md)。
 

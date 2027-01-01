@@ -140,13 +140,17 @@ class PackageMacOSAppTests(unittest.TestCase):
                     (Path(cmd[-2]) / "Karto.app").mkdir()
                 if cmd[:2] == ["codesign", "-dvv"]:
                     flags = "" if failure == "runtime" else "flags=0x10000(runtime)"
-                    return subprocess.CompletedProcess(cmd, 0, "", flags)
+                    team = "ZZZZZZZZZZ" if failure == "team" and cmd[-1] == str(dmg) else "KMNAZ2VVPJ"
+                    identifier = "other" if failure == "bundle" else BC.MAC_LAUNCHER_BUNDLE_ID
+                    authority = "Apple Development" if failure == "authority" else "Developer ID Application"
+                    info = f"{flags}\nIdentifier={identifier}\nAuthority={authority}: Example\nTeamIdentifier={team}"
+                    return subprocess.CompletedProcess(cmd, 0, "", info)
                 target = "dmg" if cmd[-1] == str(dmg) else "app"
                 failed = cmd[:2] == ["codesign", "--verify"] and failure == target
                 return subprocess.CompletedProcess(cmd, int(failed), "", "")
 
             with patch.object(pkg, "run_cmd", side_effect=run):
-                for failure in ("dmg", "app", "runtime"):
+                for failure in ("dmg", "app", "runtime", "team", "bundle", "authority"):
                     with self.subTest(failure=failure), self.assertRaises(pkg.PackagingError):
                         pkg.verify_dmg_artifact(dmg, expect_notarized=True)
                 failure = None
@@ -253,6 +257,19 @@ class PackageMacOSAppTests(unittest.TestCase):
             )
 
             stage_dir = tmp_path / "stage"
+            framework = bin_dir / "Sparkle.framework"
+            version = framework / "Versions/B"
+            for name in ("Sparkle", "Autoupdate", "Updater.app/Contents/MacOS/Updater",
+                         "XPCServices/Downloader.xpc/Contents/MacOS/Downloader",
+                         "XPCServices/Installer.xpc/Contents/MacOS/Installer"):
+                binary = version / name
+                binary.parent.mkdir(parents=True, exist_ok=True)
+                binary.write_bytes(b"\xcf\xfa\xed\xfe" + bytes(64))
+                binary.chmod(0o755)
+            (version / "Resources").mkdir()
+            (version / "Resources/Info.plist").write_bytes(plistlib.dumps({"CFBundleShortVersionString": "2.11.0"}))
+            (framework / "Sparkle").symlink_to("Versions/B/Sparkle")
+
             app = pkg.assemble_app_bundle(
                 repo_root=REPO_ROOT,
                 bin_dir=bin_dir,
@@ -272,13 +289,17 @@ class PackageMacOSAppTests(unittest.TestCase):
             self.assertEqual(list(stage_dir.iterdir()), [app])
 
             # Resource-only .bundle is NOT returned as a nested Mach-O signing target
-            self.assertEqual(pkg.find_nested_sign_targets(app), [])
+            targets = pkg.find_nested_sign_targets(app)
+            self.assertEqual(len(targets), 9)
+            self.assertEqual(targets[-1].name, "Sparkle.framework")
+            self.assertTrue((targets[-1] / "Sparkle").is_symlink())
+            self.assertFalse(any(p.suffix == ".bundle" for p in targets))
 
             # Nested Mach-O dylib IS discovered for inside-out signing
             nested_dylib = app / "Contents" / "Frameworks" / "libhelper.dylib"
-            nested_dylib.parent.mkdir(parents=True)
+            nested_dylib.parent.mkdir(parents=True, exist_ok=True)
             nested_dylib.write_bytes(b"\xcf\xfa\xed\xfe" + b"\x00" * 32)
-            self.assertEqual(pkg.find_nested_sign_targets(app), [nested_dylib])
+            self.assertCountEqual(pkg.find_nested_sign_targets(app), [*targets, nested_dylib])
 
     @unittest.skipUnless(
         sys.platform == "darwin" and os.environ.get("KARTO_TEST_PACKAGED_LAUNCH") == "1",
