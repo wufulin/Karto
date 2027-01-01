@@ -79,6 +79,10 @@ class ReleaseSbomTests(unittest.TestCase):
                 self.assertIn(fake.name, names)
             self.assertIn("KartoCore", names)
             self.assertIn("KartoApp", names)
+            sparkle = next(p for p in doc["packages"] if p["name"] == "Sparkle")
+            self.assertEqual(sparkle["versionInfo"], "2.11.0")
+            self.assertEqual(sparkle["checksums"][0]["checksumValue"],
+                             "f5328479d1cc4474e22ee872b4bba05f1db736490aedf9edfa50cf07f98a6c15")
             self.assertIn("karto-core", names)
             self.assertIn("tauri", names)
 

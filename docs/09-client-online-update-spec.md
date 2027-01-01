@@ -1,6 +1,6 @@
 # 09 · Karto 桌面客户端在线更新
 
-> 2027-01-01 · [D-019](05-decision-log.md) 的 [U0、U1](03-implementation-plan.md) 已接入代码，生产签名根和频道未启用，GU0、GU1 待验收。下文保留完整目标，U2～U4 待实施。
+> 2027-01-01 · [D-019](05-decision-log.md) 的 [U0、U1](03-implementation-plan.md) 已接入代码，生产签名根和频道未启用，GU0、GU1 待验收。U3 已接入隔离演练，GU3 待验，U2、U4 待实施。
 
 **发布安装包与向客户端推送更新分开进行。** 官网跟随正式 Release。已安装的 Karto 只展示对应平台、安装方式和频道已放行的版本。用户确认后，整个安装过程只使用那一份文件。
 
@@ -120,7 +120,7 @@ flowchart TD
 }
 ```
 
-同一清单内所有文件共享版本、构建号和源提交。每个文件拥有独立的 URL、字节数、摘要、系统签名状态和更新签名。DMG 的 `signature` 始终保留手动下载签名，支持原地更新时另附 `sparkle` 对象，包含固定版本的 `appcastUrl`、`keyId` 和 `edSignature`，确保 U1 客户端仍能完成过渡。若增加 ZIP，须新增独立条目。系统签名和公证状态取自实际验证结果，不能从文件名猜测。
+同一清单内所有文件共享版本、构建号和源提交。每个文件拥有独立的 URL、字节数、摘要、系统签名状态和更新签名。DMG 的 `signature` 始终保留手动下载签名，支持原地更新时另附 `sparkle` 对象，包含固定版本的 `appcastUrl`、`appcastSha256`、`keyId` 和 `edSignature`，确保 U1 客户端仍能完成过渡。若增加 ZIP，须新增独立条目。系统签名和公证状态取自实际验证结果，不能从文件名猜测。
 
 **用户确认的是固定的安装目标。** 原生层保存频道、清单摘要、版本、构建号、平台、安装器、URL、长度、摘要和签名。下载前与交给安装器前重新确认该频道仍指向原目标。仅公告或续期变化可继续。目标变化、切换频道、撤回或签名异常时取消原确认。网络失败保留已验证的暂存文件，恢复后重新验证。
 
@@ -186,6 +186,20 @@ flowchart TD
 1. 关闭框架自动检查、自动下载与系统画像上报，由 Karto 统一调度。按 [Sparkle 配置](https://sparkle-project.org/documentation/customization/) 开启 `SUVerifyUpdateBeforeExtraction`、`SURequireSignedFeed` 和 `SURequireFeedBundleIdentifier`，将 `SUSignedFeedFailureExpirationInterval` 设为 `0`。此策略限制框架内的换钥，Sparkle 换钥通过手动安装可信过渡版完成。
 2. 用 [`SPUUpdaterDelegate`](https://sparkle-project.org/documentation/api-reference/Protocols/SPUUpdaterDelegate.html) 指向已确认版本的单条签名 appcast。只允许同一最终 DMG，禁用差分包、安装脚本和其他候选。`shouldProceedWithUpdate` 核对 Bundle ID、构建版本、URL、长度、摘要字段和 EdDSA 签名与清单一致。发布任务证明摘要与签名取自同一文件，Sparkle 在解包前对实物验签。元数据核对不能替代实物验签。
 3. 由 `SPUUserDriver` 统一确认和进度，在允许安装前重新核对频道并取得互斥权，关闭可关闭的 Sheet，保存状态，再允许框架退出和重启。用户取消、窗口阻止退出、运行于 DMG 或安装位置不可写时明确说明处理办法。锁定版本若无法证明目标绑定、撤回拦截或安全退出，继续使用 U1，不自行编写替换脚本。
+
+### 6.1 U3 隔离验证与回退
+
+**生产状态。** 按 D-023 以首个正式发布版本为起点。没有可信 Sparkle 公钥、签名目标或可写的正式安装位置时只走 U1。普通构建不会创建 `SPUUpdater`。仅在独立 Apple Silicon 测试环境以 `swift build -c release --package-path frontend --product KartoApp -Xswiftc -DKARTO_GU3` 编译候选，再将对应的构建目录交给打包工具的 `--bin-dir`。测试根只放在临时副本，禁止写入正式仓库或生产频道。编译参数不能替代正式签名、公证、票据、隔离测试源和审批。
+
+**依赖与出包。** [SwiftPM](../frontend/Package.swift) 锁定 [Sparkle 2.11.0 官方分发包](https://github.com/sparkle-project/Sparkle/blob/2.11.0/Package.swift) 及 SHA-256，SBOM 和 NOTICE 随包记录。将框架保留符号链接和执行权限复制到 `Contents/Frameworks`，运行路径为 `@executable_path/../Frameworks`。Developer ID 签名由内到外覆盖 Autoupdate、Updater、两个 XPC 服务、框架和应用，启用 Hardened Runtime 和时间戳。对最终 DMG 公证、装订、验证票据并只读挂载，核对同一团队、应用标识和两层 Gatekeeper 结果。重新签名或装订必须重做后续签名及回读。
+
+**独立签名。** 在已有四组测试根之外，`sparkle` 只允许一个独立的 Ed25519 公钥。打包时将它写入 `SUPublicEDKey`。清单工具从独立签名环境读取 `SPARKLE_KEY_ID` 与 `SPARKLE_KEY_B64`（Base64 编码的 PEM），用 OpenSSL 签同一最终 DMG 及固定版本的单项 `appcast.xml`。手动签名仍保留。频道工具复验 DMG 签名与 appcast 摘要。当前发布工作流没有接入该密钥。运行 `swift build --package-path frontend` 后，用 `python3 -B -m unittest discover -s tools/tests -p test_sparkle.py -v` 通过官方 `sign_update` 回验临时样本。
+
+**交接与恢复。** U1 验证后用户可显式准备安装。演练时 Sparkle 另行获取同一 DMG，禁止后台检查、自动下载、画像、安装包更新和解包前换钥。仅接受签名验证成功的单项 feed，校验 enclosure 的 `kartoBundleID`、`kartoSHA256`、签名、URL 与长度。用户确认重启时再验缓存、签名源、appcast 和频道。可关闭的只读面板先关闭，编辑、签名、存档操作或其他 Sheet 未结束时停止交接。准备就绪后取消使用 [SPUUserDriver 的 skip](https://sparkle-project.org/documentation/api-reference/Protocols/SPUUserDriver.html)，避免 dismiss 保留退出安装。
+
+出包、安装和运行时切换共用 `OperationCoordinator(paths: paths).acquire(.runtimeSwitch)` 所在的系统锁。调用方在复核和切换前取得租约，完成或回退后用 `defer { lease.release() }` 释放。宿主退出后，仍有待安装记录时拒绝新会话。正常取消归档诊断。再次启动须通过应用身份、版本、构建号、路径和游戏库检查，匹配才清理待安装记录。旧版、未知结果和损坏记录保留现场，先重试检查，再从官方入口手动修复，不因超时或崩溃自动重装或解锁。
+
+**仍待 GU3。** 在独立测试源和正式签名 A、B 上复验新装、手动过渡、卸载重装、数据保留、撤回、进程提前退出、安装器接手、退出取消与重启。须实测框架自身下载的重定向和中断行为，尤其是准备就绪后宿主意外退出时是否仍会安装。无法证明安全交接时继续 U1。恢复推送前重新审核签名根和目标，故障时暂停或撤回并手动安装已验证修复版。
 
 ## 7. U4 独立交付引擎、构建资源和兼容目录
 

@@ -4,7 +4,21 @@ import KartoLauncher
 import KartoModel
 import SwiftUI
 
-final class KartoAppDelegate: NSObject, NSApplicationDelegate {
+@MainActor final class KartoAppDelegate: NSObject, NSApplicationDelegate {
+    private var installer: SparkleInstaller?
+
+    func bind(app: AppStore, updates: UpdateStore) {
+        guard installer == nil else { return }
+        let driver = SparkleInstaller(app: app, updates: updates)
+        installer = driver
+        updates.installer = driver
+        driver.retryRecovery()
+    }
+
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        installer?.allowTermination() == false ? .terminateCancel : .terminateNow
+    }
+
     func applicationDidFinishLaunching(_ notification: Notification) {
         // Ensure `swift run KartoApp` launches as a foreground desktop app with Dock icon & keyboard focus.
         NSApp.setActivationPolicy(.regular)
@@ -49,7 +63,10 @@ struct KartoApp: App {
                     UpdateCard(updates: updates, export: store.exportSession)
                         .environment(\.kartoLanguage, store.resolvedLanguage)
                 }
-                .task { await updates.start() }
+                .task {
+                    appDelegate.bind(app: store, updates: updates)
+                    await updates.start()
+                }
                 .frame(
                     minWidth: KartoTheme.Metrics.minWindowWidth,
                     minHeight: KartoTheme.Metrics.minWindowHeight

@@ -11,6 +11,7 @@ import re
 import subprocess
 import tempfile
 
+from brand_config import MAC_LAUNCHER_BUNDLE_ID
 from stage_release_installers import direct_downloads
 from release_version import (ROOT, bundle_build, extract_changelog_section,
                              generate_commit_changelog, normalize_tag, read_commits)
@@ -44,7 +45,7 @@ def sign(path, role, keys):
 
 
 def check_keys(keys):
-    if set(keys) != {"channel", "manifest", "tauri", "dmg"}:
+    if set(keys) - {"sparkle"} != {"channel", "manifest", "tauri", "dmg"}:
         raise ValueError("Missing update key roles")
     for role, group in keys.items():
         for name, key in group.items():
@@ -56,6 +57,36 @@ def check_keys(keys):
     if len(values) != len(set(values)) or (values and not all(keys.values())):
         raise ValueError("Enroll independent keys for all roles together")
     return bool(values)
+
+
+def sign_sparkle(path, artifact, keys, version, build):
+    """Sparkle 2.11 signed feed format, verified against upstream sign_update in macOS tests."""
+    if (path.name != f"Karto-{version}-macos-arm64.dmg" or
+            artifact["url"] != f"{RELEASE}v{version}/{path.name}" or
+            digest(path) != artifact["sha256"] or path.stat().st_size != artifact["size"]):
+        raise ValueError("Sparkle must sign the final versioned DMG")
+    signed = sign(path, "sparkle", keys)
+    signature = signed["signature"]
+    feed = path.parent / "appcast.xml"
+    payload = (
+        '<rss version="2.0" xmlns:sparkle="http://www.andymatuschak.org/xml-namespaces/sparkle">\n'
+        '<channel><title>Karto</title>\n'
+        f'<sparkle:bundleIdentifier>{MAC_LAUNCHER_BUNDLE_ID}</sparkle:bundleIdentifier>\n'
+        f'<item><sparkle:version>{bundle_build(build)}</sparkle:version>\n'
+        f'<sparkle:shortVersionString>{version}</sparkle:shortVersionString>\n'
+        '<sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion>\n'
+        f'<enclosure url="{artifact["url"]}" length="{artifact["size"]}" type="application/octet-stream" '
+        f'kartoSHA256="{artifact["sha256"]}" kartoBundleID="{MAC_LAUNCHER_BUNDLE_ID}" '
+        f'sparkle:edSignature="{signature}"/></item></channel></rss>\n'
+    ).encode()
+    feed.write_bytes(payload)
+    seal = sign(feed, "sparkle", keys)
+    if signed["keyId"] != seal["keyId"] or digest(path) != artifact["sha256"]:
+        raise ValueError("Sparkle key or DMG changed while signing")
+    trailer = f'<!-- sparkle-signatures:\nedSignature: {seal["signature"]}\nlength: {len(payload)}\n-->\n'
+    feed.write_bytes(payload + trailer.encode())
+    artifact["sparkle"] = dict(appcastUrl=f"{RELEASE}v{version}/appcast.xml",
+                               keyId=signed["keyId"], edSignature=signature, appcastSha256=digest(feed))
 
 
 def assemble(assets, meta, keys, version, build, commit, notes):
@@ -104,6 +135,11 @@ def assemble(assets, meta, keys, version, build, commit, notes):
             platform=platform, installerType=kind, minOs="14.0.0" if kind == "dmg" else "10.0.22000",
             url=f"{RELEASE}{tag}/{name}", size=path.stat().st_size, sha256=digest(path),
             systemSignature=status, signature=sig)
+    if keys.get("sparkle") and not preview:
+        artifact = artifacts["macos-arm64-dmg"]
+        if artifact["sha256"] != mac["sha256"]:
+            raise ValueError("Final DMG changed after notarization")
+        sign_sparkle(assets / files["dmg"], artifact, keys, version, build)
     manifest = dict(schemaVersion=1, releaseVersion=version, buildNumber=build, sourceCommit=commit,
                     notes=notes, artifacts=artifacts)
     path = assets / "update-manifest.json"

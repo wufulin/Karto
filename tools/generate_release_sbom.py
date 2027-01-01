@@ -218,7 +218,22 @@ def build_spdx_document(
             }
         )
 
-    for target in parse_swift_targets(repo_root / "frontend" / "Package.swift"):
+    swift_manifest = repo_root / "frontend" / "Package.swift"
+    if swift_manifest.is_file():
+        binary = re.search(
+            r'\.binaryTarget\(\s*name: "Sparkle",\s*url: "([^"]+)",\s*checksum: "([a-f0-9]{64})"',
+            swift_manifest.read_text())
+        if binary:
+            url, checksum = binary.groups()
+            spdx_id = alloc_id("Swift", "Sparkle")
+            packages.append(dict(name="Sparkle", SPDXID=spdx_id, versionInfo=url.split("/")[-2],
+                                 downloadLocation=url, filesAnalyzed=False,
+                                 checksums=[dict(algorithm="SHA256", checksumValue=checksum)],
+                                 licenseConcluded="MIT AND BSD-2-Clause AND Zlib",
+                                 licenseDeclared="MIT AND BSD-2-Clause AND Zlib", copyrightText="NOASSERTION"))
+            relationships.append(dict(spdxElementId=root_id, relationshipType="CONTAINS",
+                                      relatedSpdxElement=spdx_id))
+    for target in parse_swift_targets(swift_manifest):
         spdx_id = alloc_id("Swift", target)
         packages.append(
             {

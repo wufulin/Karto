@@ -411,6 +411,14 @@ public final class ExportSessionStore: ObservableObject {
             return
         }
 
+        let lease: OperationLease
+        do { lease = try OperationCoordinator(paths: paths).acquire(.export) }
+        catch {
+            onToast?(error as? UpdateError == .busy
+                ? L("出包或更新尚未结束，请稍后重试", "An export or update is pending. Try again later.")
+                : L("无法锁定出包目录，请检查更新目录和权限", "Cannot lock the export session. Check the update folder and its permissions."))
+            return
+        }
         let liveGame = library.entries.first(where: { $0.titleID == game.titleID }) ?? game
         let customAppIconURL = library.customAppIconURL(for: liveGame)
         let fallbackAppIconURL: URL? = customAppIconURL == nil
@@ -470,9 +478,19 @@ public final class ExportSessionStore: ObservableObject {
         onNavigateToSession?()
         startElapsedClock()
 
-        buildTask?.cancel()
         buildTask = Task { [weak self] in
-            await self?.executePipeline(request: request, installOnlyRetry: installOnlyRetry)
+            defer { lease.release() }
+            guard let self else { return }
+            if !Task.isCancelled {
+                await executePipeline(request: request, installOnlyRetry: installOnlyRetry)
+            }
+            activeRunner = nil
+            buildTask = nil
+            if Task.isCancelled {
+                stopElapsedClock()
+                phase = .idle
+                onToast?(L("已取消出包", "Export cancelled"))
+            }
         }
     }
 
@@ -620,9 +638,11 @@ public final class ExportSessionStore: ObservableObject {
     public func cancelSession() {
         activeRunner?.cancel()
         buildTask?.cancel()
-        stopElapsedClock()
-        phase = .idle
-        onToast?(L("已取消出包", "Export cancelled"))
+        // The runner waits for EOF and process exit. Keep the session busy until it returns.
+        if buildTask == nil {
+            stopElapsedClock()
+            phase = .idle
+        }
     }
 
     public func retryFromFailure() {

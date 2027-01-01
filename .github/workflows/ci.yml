@@ -53,6 +53,11 @@ jobs:
           swift build --package-path frontend
           swift test --package-path frontend
 
+      - name: Verify single-item feeds with the pinned Sparkle signer
+        run: |
+          test -x frontend/.build/artifacts/frontend/Sparkle/bin/sign_update
+          PATH="$(brew --prefix openssl@3)/bin:$PATH" python3 -B -m unittest discover -s tools/tests -p test_sparkle.py -v
+
       - name: Test macOS installer, relocated app launch and compressed DMG
         env:
           KARTO_TEST_PACKAGED_LAUNCH: "1"

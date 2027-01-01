@@ -94,6 +94,33 @@ final class PhaseP1ModelTests: XCTestCase {
         XCTAssertEqual(appStore.exportSession.formattedTransferSpeed, "—")
     }
 
+    func testExportLeasePrecedesPlanningAndSurvivesCancellation() async throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let paths = KartoPaths(root: dir.appendingPathComponent("data"))
+        let drop = dir.appendingPathComponent("Test [0400486024DEC000].nup")
+        try Data("sample".utf8).write(to: drop)
+        let app = AppStore(paths: paths)
+        app.handleDroppedURLs([drop])
+        let game = try XCTUnwrap(app.library.entries.first)
+        let coordinator = OperationCoordinator(paths: paths)
+        let session = app.exportSession
+        session.androidSelected = false
+        let held = try coordinator.acquire(.runtimeSwitch)
+        session.beginSession(for: game, experimentalBuild: false, installOnlyRetry: false)
+        XCTAssertEqual(session.phase, .idle)
+        held.release()
+        session.beginSession(for: game, experimentalBuild: false, installOnlyRetry: false)
+        XCTAssertEqual(session.phase, .running)
+        XCTAssertThrowsError(try coordinator.acquire(.install))
+        session.cancelSession()
+        XCTAssertThrowsError(try coordinator.acquire(.runtimeSwitch))
+        for _ in 0..<50 where session.phase == .running { try await Task.sleep(for: .milliseconds(10)) }
+        XCTAssertEqual(session.phase, .idle)
+        try coordinator.acquire(.install).release()
+    }
+
     func testAndroidDeviceStoreBackupSavesAndSpaceCheck() async throws {
         let tmp = FileManager.default.temporaryDirectory
             .appendingPathComponent("karto-p1-adb-\(UUID().uuidString)", isDirectory: true)

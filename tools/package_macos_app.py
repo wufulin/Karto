@@ -379,7 +379,8 @@ def resolve_notary_auth(
     return None
 
 
-def build_info_plist(*, display_version: str, plist_version: str, build_number: int | None = None) -> bytes:
+def build_info_plist(*, display_version: str, plist_version: str, build_number: int | None = None,
+                     sparkle_key: str | None = None) -> bytes:
     from release_version import bundle_build
     payload = {
         "CFBundleDevelopmentRegion": "en",
@@ -400,6 +401,17 @@ def build_info_plist(*, display_version: str, plist_version: str, build_number: 
         "NSHighResolutionCapable": True,
         "NSHumanReadableCopyright": "Copyright © 2026 Karto Contributors. MIT License.",
         "NSPrincipalClass": "NSApplication",
+        "SUEnableAutomaticChecks": False,
+        "SUAutomaticallyUpdate": False,
+        "SUAllowsAutomaticUpdates": False,
+        "SUSendProfileInfo": False,
+        "SUVerifyUpdateBeforeExtraction": True,
+        "SURequireSignedFeed": True,
+        "SURequireFeedBundleIdentifier": True,
+        "SUSignedFeedFailureExpirationInterval": 0,
+        "SUAllowsKeyRotationBeforeExtraction": False,
+        "SUAllowsPackageUpdates": False,
+        **({"SUPublicEDKey": sparkle_key} if sparkle_key else {}),
     }
     return plistlib.dumps(payload, fmt=plistlib.FMT_XML, sort_keys=True)
 
@@ -499,6 +511,22 @@ def assemble_app_bundle(
     shutil.copy2(executable, dest_exec)
     dest_exec.chmod(0o755)
 
+    framework = bin_dir / "Sparkle.framework"
+    version = framework / "Versions/B"
+    for component in ("Autoupdate", "Sparkle", "Updater.app/Contents/MacOS/Updater",
+                      "XPCServices/Downloader.xpc/Contents/MacOS/Downloader",
+                      "XPCServices/Installer.xpc/Contents/MacOS/Installer"):
+        if not (version / component).is_file() or not os.access(version / component, os.X_OK):
+            raise PackagingError(f"Missing Sparkle executable: {component}")
+    info = plistlib.loads((version / "Resources/Info.plist").read_bytes())
+    if info["CFBundleShortVersionString"] != "2.11.0" or not (framework / "Sparkle").samefile(version / "Sparkle"):
+        raise PackagingError("Wrong Sparkle version or broken framework links")
+    shutil.copytree(framework, app_bundle / "Contents/Frameworks/Sparkle.framework", symlinks=True)
+    roots = json.loads((repo_root / "frontend/Sources/KartoCore/Resources/update-keys.json").read_text())
+    sparkle = roots.get("sparkle", {})
+    if len(sparkle) > 1:
+        raise PackagingError("Rotate Sparkle keys with a manual bridge release")
+
     for bundle in sorted(bin_dir.glob("*.bundle")):
         if bundle.is_dir():
             shutil.copytree(bundle, resources_dir / bundle.name, symlinks=True)
@@ -509,7 +537,8 @@ def assemble_app_bundle(
             generate_icns(icon_src, resources_dir / "AppIcon.icns")
 
     (app_bundle / "Contents" / "Info.plist").write_bytes(
-        build_info_plist(display_version=display_version, plist_version=plist_version, build_number=build_number)
+        build_info_plist(display_version=display_version, plist_version=plist_version, build_number=build_number,
+                         sparkle_key=next(iter(sparkle.values()), None))
     )
 
     for license_name in release_sbom.REQUIRED_LICENSE_FILES:
@@ -730,6 +759,14 @@ def verify_dmg_artifact(dmg_path: Path, *, expect_notarized: bool = False, verif
                 app_display = run_cmd(["codesign", "-dvv", str(mounted_app)], check=False)
                 app_info_text = (app_display.stderr or "") + "\n" + (app_display.stdout or "")
                 hardened_runtime = "flags=0x10000(runtime)" in app_info_text or "(runtime)" in app_info_text
+                if expect_notarized:
+                    dmg_display = run_cmd(["codesign", "-dvv", str(dmg_path)])
+                    dmg_info = dmg_display.stderr + "\n" + dmg_display.stdout
+                    team = re.search(r"^TeamIdentifier=([A-Z0-9]{10})$", app_info_text, re.MULTILINE)
+                    if (not team or team.group(0) not in dmg_info.splitlines()
+                            or f"Identifier={BC.MAC_LAUNCHER_BUNDLE_ID}" not in app_info_text.splitlines()
+                            or not all("Authority=Developer ID Application:" in info for info in (app_info_text, dmg_info))):
+                        raise PackagingError("Developer ID, team or app bundle identifier mismatch")
 
                 app_spctl = run_cmd(
                     ["spctl", "--assess", "--type", "execute", "--verbose=4", str(mounted_app)],

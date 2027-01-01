@@ -61,6 +61,13 @@ def snapshot(previous, changes, now, keys):
                     or not file["signature"]["value"] or not file["url"].startswith(f"{RELEASE}{tag}/")
                     or file["sha256"] in revoked):
                 raise ValueError("Unverified stable candidate")
+            if slot == "macos-arm64-dmg" and "sparkle" in file:
+                sparkle = file["sparkle"]
+                if (sparkle["appcastUrl"] != f"{RELEASE}{tag}/appcast.xml"
+                        or digest(path.parent / "appcast.xml") != sparkle["appcastSha256"]):
+                    raise ValueError("Signed appcast readback mismatch")
+                verify(asset.read_bytes(), {"keyId": sparkle["keyId"], "signature": sparkle["edSignature"]},
+                       "sparkle", keys)
             targets[slot] = {"state": "active", "manifestUrl": f"{RELEASE}{tag}/update-manifest.json",
                              "manifestSha256": hashlib.sha256(raw).hexdigest()}
         elif decision["state"] in ("paused", "revoked"):

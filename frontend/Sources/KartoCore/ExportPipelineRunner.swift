@@ -481,13 +481,12 @@ public final class ExportPipelineRunner: @unchecked Sendable {
                     continuation.resume(returning: 130)
                     return
                 }
-                self.activeProcess = process
-                self.lock.unlock()
-
+                // Serialize cancellation with launch so cancel() cannot miss a not-yet-running child.
                 do {
                     try process.run()
+                    self.activeProcess = process
+                    self.lock.unlock()
                 } catch {
-                    self.lock.lock()
                     self.activeProcess = nil
                     self.lock.unlock()
                     continuation.resume(throwing: error)

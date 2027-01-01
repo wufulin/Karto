@@ -193,6 +193,8 @@ def check_swift_file_sizes(errors: list[str]) -> None:
                 )
         rel_parts = path.relative_to(sources).parts
         layer = rel_parts[0] if rel_parts else ""
+        if layer != "KartoApp" and re.search(r"\bimport\s+Sparkle\b", text):
+            errors.append(f"[swift-layer] {path.relative_to(ROOT)} must not import Sparkle")
         for mod in forbidden_imports.get(layer, ()):
             for ln in lines:
                 stripped = ln.strip()

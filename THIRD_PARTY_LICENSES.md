@@ -6,6 +6,7 @@ The project is licensed under the [MIT License](LICENSE). The table below lists 
 
 | Component | Repository | License | Use |
 |---|---|---|---|
+| Sparkle 2.11.0 | [sparkle-project/Sparkle](https://github.com/sparkle-project/Sparkle/releases/tag/2.11.0) | MIT, BSD-2-Clause, Zlib | macOS KartoApp only. SwiftPM archive SHA-256 `f5328479d1cc4474e22ee872b4bba05f1db736490aedf9edfa50cf07f98a6c15`. Full notices in NOTICE. |
 | Zstandard | [facebook/zstd](https://github.com/facebook/zstd), [Zstd_jll](https://github.com/JuliaBinaryWrappers/Zstd_jll.jl) | BSD-3-Clause (elected) | On-demand macOS CLI and library, 1.6.0+1. License retained under `share/licenses/Zstd`. |
 | glslang | [KhronosGroup/glslang](https://github.com/KhronosGroup/glslang), [glslang_jll](https://github.com/JuliaBinaryWrappers/glslang_jll.jl) | BSD-3-Clause, BSD-2-Clause, MIT and component notices | On-demand macOS shader tool, 15.0.0+0. Full notices retained under `share/licenses/glslang`. |
 | karto-engine | [wufulin/karto-engine](https://github.com/wufulin/karto-engine) | MIT | Karto's own four-platform unified engine repository (pinned commit, D-016), built on `droidplay-core` & `nxnative` |

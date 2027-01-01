@@ -10,6 +10,32 @@ public final class UpdateStore: ObservableObject {
     @Published public private(set) var automatic = true
     @Published public var visible = false
     @Published public var compact = false
+    public weak var installer: (any UpdateInstalling)?
+    @Published public private(set) var installation: InstallPresentation?
+    public var canInstall: Bool {
+        guard phase == .ready, installation?.active != true, let target = offer?.target else { return false }
+        return installer?.supports(target) == true
+    }
+
+    public func install() {
+        guard canInstall, let target = offer?.target else { return }
+        installer?.begin(target)
+    }
+
+    public func showInstall(_ status: InstallPresentation) {
+        visible = true
+        compact = false
+        installation = status
+        if status == .failed(.invalid) || status == .failed(.state) {
+            phase = .failed(status == .failed(.state) ? .state : .invalid)
+        }
+        if status == .failed(.changed) {
+            offer = nil
+            phase = .idle
+            check()
+        }
+    }
+
     public let client: StableUpdate
     private var task: Task<Void, Never>?
     private var background = false
@@ -31,6 +57,8 @@ public final class UpdateStore: ObservableObject {
     }
 
     public func check(auto: Bool = false) {
+        guard installation?.active != true else { return }
+        installation = nil
         if !auto {
             visible = true
             compact = false
@@ -73,6 +101,10 @@ public final class UpdateStore: ObservableObject {
     }
 
     public func dismiss(skip: Bool = false) {
+        if installation?.active == true {
+            installer?.cancel()
+            return
+        }
         cancel()
         visible = false
         if skip || offer?.notices.isEmpty == false {
@@ -90,7 +122,8 @@ public final class UpdateStore: ObservableObject {
     }
 
     public func download(reveal: @escaping @MainActor (URL) -> Bool) {
-        guard phase != .downloading, let target = offer?.target else { return }
+        guard installation?.active != true, phase != .downloading, let target = offer?.target else { return }
+        installation = nil
         let previous = task
         epoch += 1
         let token = epoch
