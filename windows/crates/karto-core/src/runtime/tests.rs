@@ -66,6 +66,10 @@ fn fixture(store: &Store, r: u64, c: u64, patch: &str) -> Value {
         ("engine/VERSION", id.as_bytes().to_vec()),
         ("engine/.upstream-ref", pin.as_bytes().to_vec()),
         (
+            "engine/dm/android/tools/build_commit",
+            pin.as_bytes().to_vec(),
+        ),
+        (
             "engine/.runtime-patches.json",
             json!([["fix.patch", sha]]).to_string().into_bytes(),
         ),
@@ -270,6 +274,33 @@ fn exported_tree() {
     let selection = s.proposal(&raw, &offer.id).unwrap();
     s.commit(&selection).unwrap();
     assert_eq!(s.current(false).unwrap().snapshot, snapshot);
+    let work = s.current(true).unwrap().snapshot;
+    // Exercise real import/argument parsing in an isolated PATH without a Git binary or checkout.
+    let bare = temp.path().join("bare");
+    fs::create_dir(&bare).unwrap();
+    for script in [
+        "build_windows_x64_from_nsp.py",
+        "build_android_from_nsp.py",
+        "build_ipa_from_nsp.py",
+    ] {
+        let result = std::process::Command::new(std::env::var_os("KARTO_RUNTIME_PYTHON").unwrap())
+            .arg("-B")
+            .arg(work.root.join("engine/scripts").join(script))
+            .arg("--help")
+            .current_dir(&bare)
+            .env("PATH", &bare)
+            .env("HOME", &bare)
+            .env("KARTO_DATA_DIR", &bare)
+            .env_remove("KARTO_REPO_ROOT")
+            .env_remove("PYTHONPATH")
+            .output()
+            .unwrap();
+        assert!(
+            result.status.success(),
+            "{script}: {}",
+            String::from_utf8_lossy(&result.stderr)
+        );
+    }
 }
 
 #[test]

@@ -640,6 +640,15 @@ public final class LibraryStore: ObservableObject {
         try? save()
     }
 
+    /// A catalog change must not rescan or forget artifacts on disconnected volumes.
+    func refreshRuntimeCompatibility() {
+        entries = entries.map { entry in
+            var refreshed = entry
+            refreshed.androidCompat = AndroidCompatBadge(from: entry.androidPlatformCompat)
+            return refreshed
+        }
+    }
+
     public func refreshCompatibilityAndArtifacts(engineRoot: URL?) {
         var changed = false
         for idx in entries.indices {

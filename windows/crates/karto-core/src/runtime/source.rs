@@ -20,12 +20,12 @@ impl BuildSource {
             .filter(|p| p.is_absolute())
             .map(Self::Development)
     }
-    pub fn resolve(paths: &KartoPaths, version: &str, work: bool) -> Result<Self> {
+    pub fn resolve(paths: &KartoPaths, host: &'static str, version: &str) -> Result<Self> {
         if let Some(dev) = Self::development() {
             return Ok(dev);
         }
-        let store = Store::installed(&paths.root, WINDOWS, version)?;
-        let selection = store.current(work)?;
+        let store = Store::installed(&paths.root, host, version)?;
+        let selection = store.current(false)?;
         Ok(Self::Managed(selection.snapshot))
     }
     pub fn root(&self) -> Option<&Path> {

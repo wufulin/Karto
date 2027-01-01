@@ -217,6 +217,8 @@ macOS 仅由 `KartoApp` 链接 Sparkle 2.11.0。应用层把签名 appcast 和�
 
 Swift 和 Rust 共用按用途划分的[公钥表](../frontend/Sources/KartoCore/Resources/update-keys.json)。未配置公钥时不发起更新请求。各端把偏好、最高修订号和验签缓存单独写入应用数据根下的 `updates/`。Windows 的[安装器](../windows/src-tauri/installer/karto.nsi)先在独立目录验证新程序，再切换登记和快捷方式。详见 [09 客户端在线更新规范](09-client-online-update-spec.md)。
 
+[U4 托管运行时](09-client-online-update-spec.md#73-运行时实现与恢复)由 Rust 核心统一验证。Windows 原生端和 CLI 直接读取，macOS 通过随应用签名的 `karto-runtime` 校验，Swift 在平台协调器保护下写入活动指针。三个签名角色与客户端更新分开。校验器无联网和激活命令。按宿主隔离的 `runtimes/` 保存签名证明、内容归档、版本目录和临时工作区。出包记录保存在 `build-records/`，受管缓存位于 `build-seeds/runtime/`。切换不改动存档、密钥、已有产物或共享壳。生产运行时公钥未启用。
+
 ## 12. 客户端双语与跨端偏好
 
 macOS、Windows 11 x64 与 iOS 共享壳均支持**简体中文（`zh-Hans`）**与**英语（`en`）**，支持运行时无重启切换，默认遵循系统语言（`zh*` 映射为简体中文，其余默认英语）。

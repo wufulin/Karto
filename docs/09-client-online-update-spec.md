@@ -1,6 +1,6 @@
 # 09 · Karto 桌面客户端在线更新
 
-> 2027-01-01 · [D-019](05-decision-log.md) 的 [U0、U1](03-implementation-plan.md) 已接入代码，生产签名根和频道未启用，GU0、GU1 待验收。[U2](architecture.md) 已接入，Windows 原地安装未放行，GU2 待验收。U3 已接入隔离演练，GU3 待验，U4 待实施。
+> 2027-01-01 · [D-019](05-decision-log.md) 的 [U0、U1](03-implementation-plan.md) 已接入代码，生产签名根和频道未启用，GU0、GU1 待验收。[U2](architecture.md) 已接入，Windows 原地安装未放行，GU2 待验收。U3 已接入隔离演练，GU3 待验。U4 已接入隔离验证，生产关闭，GU4 待验。
 
 **发布安装包与向客户端推送更新分开进行。** 官网跟随正式 Release。已安装的 Karto 只展示对应平台、安装方式和频道已放行的版本。用户确认后，整个安装过程只使用那一份文件。
 
@@ -234,6 +234,30 @@ flowchart TD
 3. **同时刷新显示与构建。** 将 Swift 的 [CompatibilityCatalog](../frontend/Sources/KartoCore/CompatibilityCatalog.swift) 与 Rust 的 [内嵌目录和缓存](../windows/crates/karto-core/src/compat.rs) 改为按快照加载和失效。首页、游戏库、详情、出包页和 CLI 使用同一修订。内嵌目录作为首次离线展示基线，不把不匹配的实测标记套到另一引擎。
 4. **失败恢复。** 保留上一套验证可用的组合。下载、校验或预检失败不改变活动指针。切换中断或启动健康检查失败时恢复仍兼容且未撤回的上一套，同时刷新目录。首次安装若缺少可用运行时，仅阻止依赖它的出包，给出下载或修复入口。离线时继续使用本地可用组合。
 5. **保留用户产物。** 新出包记录启动器版本、`engineId`、运行时及缓存格式。仅在已知确有变化时轻提示「重新出包可使用新版引擎」，不扫描大文件、不自动重打包。`build-seeds` 只在引擎、目标、输入及格式兼容时复用。已有游戏、共享壳和存档保持原样。
+
+### 7.3 运行时实现与恢复
+
+**配置与发布。** [本地候选工具](../tools/runtime_release.py)调用 `tools/engine.py tree`，把有序补丁名和规范化内容摘要写入引擎包。启动器版本由原生宿主提供，协议和缓存格式当前均为 1。每个宿主使用独立的 `updates/v1/runtime-<host>.json`。签名载荷包含第 7.1 节的完整目标。三个 ZIP 分别为 `engine`、`resources` 和 `catalog`，只允许固定仓库下按组件版本与 SHA-256 命名的文件。客户端必须同时具备[三个独立公钥组](../frontend/Sources/KartoCore/Resources/runtime-keys.json)，默认均空。生成候选不上传，不更新 Pages，不改变引擎 pin。
+
+| 角色 | 签名字节 | 适用范围 |
+|---|---|---|
+| `runtimeChannel` | 索引载荷原始字节 | 每宿主独立修订，最长 7 天，含累计撤回摘要 |
+| `runtimeArchive` | 引擎或资源 ZIP 原始字节 | macOS arm64 对应 Mac、Android、iOS，Windows x64 对应 Windows、Android |
+| `catalogArchive` | 目录 ZIP 原始字节 | 两份目录和 `runtime.json` 绑定的引擎身份、完整补丁摘要与目录版本 |
+
+签名任务通过角色大写名加 `_KEY_ID`、`_KEY_B64` 读取对应标识和密钥，由受保护环境提供。正式放行前分别完成密钥托管、轮换与发布审核。macOS 发布机另须给出 `--audit` JSON，以每个工具在引擎内的路径为键，记录 `sha256`、`source`、`license`、`team`、`notarization`。校验架构、团队签名和 Gatekeeper，证据不足停止。Windows 包排除这三个 macOS 工具，保留 .NET 源码及工程。命令示例仅生成本地候选，输出目录必须尚不存在。
+
+```sh
+python3 -B tools/runtime_release.py --host windows-x64 --runtime 1.0.1 --catalog 1.0.0 --launcher 1.0.0 --revision 2 --out candidate
+```
+
+**激活与回退。** 在 macOS「运行时」菜单或 Windows 原生桥接的运行时入口确认一个具体目标。完整目标摘要随确认保存，下载前和持有平台排他权后各复核一次。先按长度、摘要和签名校验，再限制解包范围、大小、文件数量、类型和大小写别名。按引擎清单、DEX 与 Java 源摘要、目录和逐平台证据交叉检查，执行宿主预检。相同版本不能换内容。仅目录更新可重用已验归档，DEX 变化要提升运行时版本。引擎身份变化会使目录绑定变化，也须重发目录。
+
+`runtimes/<host>/observed.json` 保存最高已见签名修订，短时写锁只保护该记录，不能授权切换。平台安装协调器保护 `active.json` 的原子替换，保留当前、上一套和历史最高目标。下载或预检失败后重试同一入口。暂停用更高修订的 `--state paused`，撤回用 `--state revoked --revoked <sha256>`，续发须包含所有已撤回摘要。已验证的本地组合可离线使用，已知撤回的文件不能再激活或用于新会话。当前组合失效时尝试上一套，验证后才恢复指针。也可主动回退一次。没有可用版本时保留内嵌目录供浏览，通过「检查或修复」重新取得资源。
+
+**出包与缓存。** 整个队列只解出一份独立可写副本，结束后删除。执行期间其他实例不能切换或安装。运行时、完整引擎身份、缓存格式、平台、游戏与输入文件的路径、长度和修改时间共同决定种子位置。无法确认输入或种子结构时重新构建。不读取游戏大文件做更新比较。仅有旧版出包记录且引擎确有变化时提示。Windows `karto-core-cli runtime`、`compat`、`compat-summary`、`probe`、`plan-export` 使用相同解析器。仅显式的 `KARTO_REPO_ROOT` 绝对路径或 CLI 仓库参数进入开发模式。
+
+复现命令和验收边界见 [GU4 验证记录](reviews/u4-runtime.md)。
 
 ## 8. 实施顺序与验收
 

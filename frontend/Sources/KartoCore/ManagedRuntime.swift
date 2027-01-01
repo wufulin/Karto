@@ -7,11 +7,7 @@ public struct RuntimeSnapshot: Codable, Sendable, Equatable {
     public let cacheFormat: Int
     public var directory: URL { URL(fileURLWithPath: root, isDirectory: true) }
     public var syncState: EngineSyncState {
-        let file = directory.appendingPathComponent("engine/.runtime-patches.json")
-        guard let data = try? Data(contentsOf: file),
-              let patches = try? JSONDecoder().decode([[String]].self, from: data)
-        else { return .invalidRepository(reason: L("请修复运行时", "Repair the runtime")) }
-        return .upToDate(pin: String(engineId.prefix(40)), key: stampKey, patchCount: patches.count)
+        .managed(engineId: engineId, runtime: runtimeVersion, catalog: catalogVersion)
     }
 
     public func seedRoot(paths: KartoPaths, request: ExportBuildRequest, platform: PlatformTarget) -> URL? {
@@ -198,6 +194,9 @@ public struct ManagedRuntime: Sendable {
             for p in list(pathlib.Path('engine/scripts').glob('build_*_from_nsp.py')) + list(pathlib.Path('engine/dm/android/tools').glob('*.py')):
                 compile(p.read_bytes(), str(p), 'exec')
             """])
+        for name in ["build_ipa_from_nsp.py", "build_android_from_nsp.py"] {
+            try await check(python, ["-B", "engine/scripts/\(name)", "--help"])
+        }
         try await check("/bin/bash", ["-n", "ios-shell/build_shell.sh"])
         for file in ["dm/tools/nx_extract_bin/nx_extract", "dm/gfx/tools/dmsh_xlate_bin/dmsh_xlate",
                      "dm/gfx/tools/spirv_cross_bin/spirv-cross"] {
