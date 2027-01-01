@@ -43,6 +43,9 @@ class RuntimeReleaseTests(unittest.TestCase):
             shared = {r: {"test": release.encode(bytes(32))} for r in ("runtimeChannel", "runtimeArchive", "catalogArchive")}
             with self.assertRaisesRegex(ValueError, "independent"):
                 release.create(args, shared)
+            packet = base64.b64encode(b"Ed12345678" + bytes(32))
+            wrapped = release.encode(b"untrusted comment: test\n" + packet + b"\n")
+            self.assertEqual(release.public_bytes("tauri", wrapped), bytes(32))
             args.state = "revoked"
             with self.assertRaisesRegex(ValueError, "revoked digest"):
                 release.create(args, shared)

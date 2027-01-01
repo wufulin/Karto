@@ -33,3 +33,8 @@ flowchart LR
 - [核心测试](../windows/crates/karto-core/tests/stable_update.rs) 覆盖版本、目标变化及损坏记录。[原生测试](../windows/src-tauri/src/updates/nsis.rs) 用 Tauri 模拟运行时和测试签名验证插件，协调器测试启动独立测试进程。
 - [脚本测试](../tools/tests/test_update_handoff.ps1) 只使用临时文件。[界面测试](../tools/tests/update-card.mjs) 覆盖双语、进度、忙碌和恢复。[Windows CI](../.github/workflows/ci.yml) 构建调试安装器。
 - 待验项目包括隔离真机上正式签名的 A → B、关闭和重启、文件占用及中断、新装、卸载重装和数据逐项比对。保留历史目录保护。暂停签名频道目标可阻止新的交接，已启动的安装器由安装事务负责收尾。
+
+
+## U4 运行时与出包
+
+原生端以 Tauri 应用版本检查最低版本。WebView 只提交操作和已展示目标的摘要，不提供下载地址、路径或命令。[运行时入口](../windows/src-tauri/src/runtime.rs)复用 U2 的下载传输与会话锁，队列在 `reserve()` 成功后创建工作副本，工作线程退出前清理。签名验证、文件清单、平台目录、缓存键与回退规则见 [U4 实现与恢复](09-client-online-update-spec.md#73-运行时实现与恢复)。运行时关闭或损坏不影响浏览、存档操作和不依赖通用引擎的单作路径。

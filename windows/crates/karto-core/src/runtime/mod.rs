@@ -234,6 +234,22 @@ impl Target {
     }
 }
 
+// Tauri wraps its key in a Minisign public-key file. Compare the key bytes,
+// excluding the comment, algorithm tag and eight-byte key identifier.
+fn public_bytes(role: &str, value: &str) -> Result<[u8; 32]> {
+    let raw = decode(value).map_err(|_| Invalid)?;
+    if role == "tauri" {
+        let text = std::str::from_utf8(&raw).map_err(|_| Invalid)?;
+        let packet = decode(text.lines().nth(1).ok_or(Invalid)?).map_err(|_| Invalid)?;
+        return packet
+            .get(10..)
+            .ok_or(Invalid)?
+            .try_into()
+            .map_err(|_| Invalid);
+    }
+    raw.try_into().map_err(|_| Invalid)
+}
+
 impl Store {
     pub fn installed(data: &Path, host: &'static str, launcher: &str) -> Result<Self> {
         let keys: Keys = serde_json::from_str(include_str!(
@@ -250,15 +266,14 @@ impl Store {
         {
             return Err(Disabled);
         }
-        let mut seen: BTreeSet<_> = update::keys()
-            .into_values()
-            .flat_map(|g| g.into_values())
-            .collect();
+        let mut seen = BTreeSet::new();
+        for (role, group) in update::keys() {
+            for key in group.values() {
+                seen.insert(public_bytes(&role, key)?);
+            }
+        }
         for (id, key) in keys.values().flatten() {
-            if id.is_empty()
-                || decode(key).map_err(|_| Invalid)?.len() != 32
-                || !seen.insert(key.clone())
-            {
+            if id.is_empty() || !seen.insert(public_bytes("runtime", key)?) {
                 return Err(Invalid);
             }
         }
@@ -346,7 +361,10 @@ impl Store {
         let target = feed.target.ok_or(Changed)?;
         target.check(self, &feed.revoked_sha256)?;
         if let Some(ptr) = self.pointer()? {
-            target.accepts(&self.saved(&ptr.highest)?)?;
+            // A fresh signed copy of the identical target can repair lost metadata.
+            if target.id() != ptr.highest {
+                target.accepts(&self.saved(&ptr.highest)?)?;
+            }
         }
         let missing = target
             .parts()

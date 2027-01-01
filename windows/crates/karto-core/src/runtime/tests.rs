@@ -220,6 +220,10 @@ fn rejects_replay_incompatible_changed_revoked_and_wrong_roles() {
     assert!(s
         .cache("catalog", &archive("engine", "1.0.0", b"bytes"), b"bytes")
         .is_err());
+    let raw = key(0).verifying_key().to_bytes();
+    let packet = STANDARD.encode([b"Ed12345678".as_slice(), &raw].concat());
+    let tauri = STANDARD.encode(format!("untrusted comment: test\n{packet}\n"));
+    assert_eq!(public_bytes("tauri", &tauri).unwrap(), raw);
     let mut duplicate = keys();
     duplicate.insert(ROLES[2].into(), duplicate[ROLES[1]].clone());
     assert!(Store::new(temp.path(), WINDOWS, "1.0.0", duplicate).is_err());
@@ -332,6 +336,9 @@ fn rejects_late_revocation_replacement_and_broken_fallback() {
     assert!(s.rollback().is_err());
     let engine = b.snapshot.root.join("engine/VERSION");
     fs::write(&engine, "broken").unwrap();
+    let metadata = s.dir.join(format!("{}.json", b.pointer.active));
+    fs::write(&metadata, "truncated").unwrap();
+    assert!(s.current(false).is_err());
     let staged = s.stage(&revised, &b.pointer.active).unwrap();
     assert_ne!(staged.root, b.snapshot.root);
     assert_eq!(fs::read_to_string(&engine).unwrap(), "broken");

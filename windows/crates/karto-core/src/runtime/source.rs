@@ -2,6 +2,7 @@ use super::*;
 use crate::{
     compat,
     engine_layout::{self, EngineSyncState},
+    i18n::t,
     paths::KartoPaths,
 };
 
@@ -40,8 +41,14 @@ impl BuildSource {
             Self::Development(p) => Some(engine_layout::inspect(p)),
             Self::Managed(s) => Some(EngineSyncState::UpToDate {
                 summary: format!(
-                    "Karto {} · {} · {}",
-                    s.runtime_version, s.engine_id, s.catalog_version
+                    "{} {} · {} {} · {} {}…{}",
+                    t("运行时", "Runtime"),
+                    s.runtime_version,
+                    t("目录", "Catalog"),
+                    s.catalog_version,
+                    t("引擎", "Engine"),
+                    &s.engine_id[..12],
+                    &s.engine_id[40..]
                 ),
                 pin: s.engine_id[..40].into(),
                 key: s.stamp_key.clone(),
