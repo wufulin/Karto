@@ -3,7 +3,9 @@ Unicode true
 RequestExecutionLevel user
 Name "{{product_name}}"
 OutFile "{{out_file}}"
-InstallDir "$LOCALAPPDATA\Programs\{{product_name}}"
+; A backslash before a Handlebars expression quotes it. Expand the name in NSIS.
+!define KARTO_NAME "{{product_name}}"
+InstallDir "$LOCALAPPDATA\Programs\${KARTO_NAME}"
 VIProductVersion "{{version_with_build}}"
 VIAddVersionKey "ProductName" "{{product_name}}"
 VIAddVersionKey "FileVersion" "{{version}}"

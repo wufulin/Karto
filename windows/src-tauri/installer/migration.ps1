@@ -2,6 +2,10 @@
 param([ValidateSet('Plan','Install','Remove','Identify','Test')]$Mode,
       [string]$Destination, [string]$Version, [string]$Publisher)
 $ErrorActionPreference = 'Stop'
+# Setup runs in a dedicated Windows PowerShell process. Do not load PowerShell 7
+# modules inherited from the invoking shell (notably Microsoft.PowerShell.Utility).
+if ($Mode -ne 'Test') { $env:PSModulePath = "$PSHOME\Modules" }
+$files = @('karto-win.exe','uninstall.exe','LICENSE','NOTICE','THIRD_PARTY_LICENSES.md')
 
 function Safe-Path([string]$Path) {
     if ($Path -notmatch '^[A-Za-z]:\\' -or $Path -match '(^|\\)[^\\]*[. ](\\|$)|~|:.*:') {
@@ -25,6 +29,8 @@ function Overlaps($a, $b) {
 }
 
 function Choose-Root($requested, $standard, $old, $protected) {
+    # Do not restore the literal template path written by the old NSIS bundle.
+    if ($old -eq "$env:LOCALAPPDATA\Programs{{product_name}}") { $old = $null }
     if ($requested -eq $standard -and $old) {
         $requested = $old
         foreach ($data in $protected) {
@@ -83,6 +89,45 @@ function Restore-Entry($journal) {
     $reg.Flush()
 }
 
+function Remove-ListedFiles($dir, $hashes) {
+    foreach ($name in $files) {
+        $file = Join-Path $dir $name
+        if (!(Test-Path -LiteralPath $file -PathType Leaf)) { continue }
+        if ((Get-Item -LiteralPath $file -Force).Attributes -band [IO.FileAttributes]::ReparsePoint) { continue }
+        if ($hashes.$name -and (Get-FileHash -LiteralPath $file).Hash -eq $hashes.$name) {
+            Remove-Item -LiteralPath $file
+        }
+    }
+}
+
+function Test-Retirable($previous, $current) {
+    $dir = $previous.dir
+    if ((Split-Path $dir -Parent) -ne $previous.root -or
+        (Split-Path $dir -Leaf) -notmatch '^app-[0-9a-f]{32}$' -or (Overlaps $dir $current)) {
+        return $false
+    }
+    foreach ($protected in $dataRoots) {
+        if (Overlaps $dir $protected) { return $false }
+    }
+    return $true
+}
+
+function Remove-RetiredInstall {
+    $pending = $reg.GetValue('KartoRetired')
+    if (!$pending) { return }
+    $previous = $pending | ConvertFrom-Json
+    $previous.dir = Safe-Path $previous.dir
+    $current = Safe-Path ($reg.GetValue('InstallLocation'))
+    if (!(Test-Retirable $previous $current)) { throw 'Repair the previous installation record.' }
+    $dir = $previous.dir
+    Remove-ListedFiles $dir ($previous.manifest | ConvertFrom-Json)
+    if ([IO.Directory]::Exists($dir) -and ![IO.Directory]::GetFileSystemEntries($dir).Length) {
+        [IO.Directory]::Delete($dir)
+    }
+    $reg.DeleteValue('KartoRetired')
+    $reg.Flush()
+}
+
 function Install-Entry($root, $old) {
     # Never overwrite an existing file. Old installs remain runnable until the switch commits.
     $dir = Join-Path $root ('app-' + [guid]::NewGuid().ToString('N'))
@@ -98,6 +143,8 @@ function Install-Entry($root, $old) {
     $probe = Start-Process -FilePath $exe -ArgumentList '--karto-install-check' -PassThru
     if (!$probe.WaitForExit(15000) -or $probe.ExitCode -ne 0) { throw 'Check WebView2 and retry setup.' }
     Switch-Entry $root $dir $old $hashes
+    # The new registration is durable. Never roll back to a partially retired app.
+    if ($old) { Remove-RetiredInstall }
 }
 
 function Switch-Entry($root, $dir, $old, $hashes) {
@@ -105,6 +152,10 @@ function Switch-Entry($root, $dir, $old, $hashes) {
     $new = @{DisplayName='Karto'; MainBinaryName='karto-win.exe'; DisplayIcon=$exe;
              DisplayVersion=$Version; Publisher=$Publisher; InstallLocation=$dir; KartoRoot=$root;
              UninstallString=('"'+$dir+'\uninstall.exe"'); KartoFiles=($hashes | ConvertTo-Json -Compress)}
+    if ($old -and $reg.GetValue('KartoFiles') -and (Test-Retirable $old $dir)) {
+        $new.KartoRetired = @{root=$old.root; dir=$old.dir; manifest=$reg.GetValue('KartoFiles')} |
+            ConvertTo-Json -Compress
+    }
     $prior = @{}
     foreach ($key in $new.Keys) { $prior[$key] = if ($reg) { $reg.GetValue($key) } else { $null } }
     $links = @(foreach ($path in $shortcuts) {
@@ -147,7 +198,6 @@ try {
     if ($env:PROCESSOR_ARCHITECTURE -ne 'AMD64' -or [int]$build -lt 22000) {
         throw 'Requires Windows 11 x64.'
     }
-    $files = @('karto-win.exe','uninstall.exe','LICENSE','NOTICE','THIRD_PARTY_LICENSES.md')
     $default = Safe-Path "$env:LOCALAPPDATA\Programs\Karto"
     $dataRoots = @((Safe-Path "$env:LOCALAPPDATA\Karto"))
     if ($env:KARTO_DATA_DIR) { $dataRoots += Safe-Path $env:KARTO_DATA_DIR }
@@ -179,6 +229,7 @@ try {
     }
     if ($old.kind -eq 'msi') { throw 'Use the MSI installer for this installation.' }
     if (Get-Process -Name karto-win -ErrorAction SilentlyContinue) { throw 'Finish exports and quit Karto before setup.' }
+    if ($old) { Remove-RetiredInstall }
     if ($Mode -eq 'Plan') {
         $choice = Choose-Root $target $default $old.root $dataRoots
         [IO.File]::WriteAllText("$PSScriptRoot\plan.ini","[Setup]`r`nRoot=$choice",[Text.Encoding]::Unicode)
@@ -194,12 +245,7 @@ try {
                 Remove-Item -LiteralPath $path
             }
         }
-        foreach ($name in $files) {
-            $file = Safe-Path "$target\$name"
-            if ((Test-Path -LiteralPath $file) -and (Get-FileHash -LiteralPath $file).Hash -eq $hashes.$name) {
-                Remove-Item -LiteralPath $file
-            }
-        }
+        Remove-ListedFiles $target $hashes
         $reg.Close()
         [Microsoft.Win32.Registry]::CurrentUser.DeleteSubKey($subkey)
     } else {
