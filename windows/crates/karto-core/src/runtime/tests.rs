@@ -148,6 +148,28 @@ fn stage(s: &Store, feed: &Value) -> Selection {
 }
 
 #[test]
+fn revision_lock_blocks_both_check_and_commit_until_released() {
+    let temp = tempfile::tempdir().unwrap();
+    let store = Store::new(temp.path(), WINDOWS, "1.0.0", keys()).unwrap();
+    let feed = fixture(&store, 0, 0, "A");
+    let selection = stage(&store, &feed);
+    let observed = store.observation().unwrap();
+    let next = signed(&fixture(&store, 1, 0, "A"));
+
+    let lock = store.lock_revision(false).unwrap();
+    assert!(matches!(store.check(&next), Err(State)));
+    assert!(matches!(store.commit(&selection), Err(State)));
+    assert_eq!(store.observation().unwrap(), observed);
+    assert!(store.pointer().unwrap().is_none());
+    drop(lock);
+
+    store.commit(&selection).unwrap();
+    assert_eq!(store.current(false).unwrap().snapshot, selection.snapshot);
+    store.check(&next).unwrap();
+    assert_ne!(store.observation().unwrap(), observed);
+}
+
+#[test]
 fn independent_components_interrupted_activation_offline_and_recovery() {
     let temp = tempfile::tempdir().unwrap();
     let s = Store::new(temp.path(), WINDOWS, "1.0.0", keys()).unwrap();
