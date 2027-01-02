@@ -65,3 +65,28 @@ impl BuildSource {
         Ok(())
     }
 }
+
+impl Snapshot {
+    // The x64 packer embeds <data>/cache in Launch.bat and karto-win.json.
+    // It must survive disposal of the per-export engine copy.
+    pub fn x64_data(&self, paths: &KartoPaths) -> PathBuf {
+        let id = hash(
+            format!(
+                "{}:{}:{}",
+                self.stamp_key, self.runtime_version, self.cache_format
+            )
+            .as_bytes(),
+        );
+        paths.root.join("x64-runtime").join(id)
+    }
+
+    /// Only called under the host export lease. CMake caches an absolute source
+    /// directory that changes with each copy. Retire it without moving game caches.
+    pub fn prepare_x64(&self, paths: &KartoPaths) -> std::io::Result<()> {
+        let old = self.x64_data(paths).join("build-work");
+        if old.try_exists()? {
+            fs::rename(old, self.root.join("previous-x64-build"))?;
+        }
+        Ok(())
+    }
+}

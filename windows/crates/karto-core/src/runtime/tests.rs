@@ -280,7 +280,7 @@ fn exported_tree() {
     assert_eq!(s.current(false).unwrap().snapshot, snapshot);
     let work = s.current(true).unwrap().snapshot;
     // Exercise real import/argument parsing in an isolated PATH without a Git binary or checkout.
-    let bare = temp.path().join("bare");
+    let bare = p.join("consumer");
     fs::create_dir(&bare).unwrap();
     for script in [
         "build_windows_x64_from_nsp.py",
@@ -305,6 +305,59 @@ fn exported_tree() {
             String::from_utf8_lossy(&result.stderr)
         );
     }
+    let pack = |work: Snapshot, name: &str| {
+        let result = std::process::Command::new(std::env::var_os("KARTO_RUNTIME_PYTHON").unwrap())
+            .args(["-I", "-B"])
+            .arg(p.join("pack.py"))
+            .arg(&work.root)
+            .arg(name)
+            .current_dir(&bare)
+            .env("PATH", &bare)
+            .env("HOME", &bare)
+            .env("KARTO_DATA_DIR", &bare)
+            .env_remove("KARTO_REPO_ROOT")
+            .env_remove("KARTO_DEX_TEMPLATE")
+            .env_remove("KARTO_KEYSTORE_PASS")
+            .env_remove("KARTO_KEY_ALIAS")
+            .output()
+            .unwrap();
+        assert!(
+            result.status.success(),
+            "{name}: {}",
+            String::from_utf8_lossy(&result.stderr)
+        );
+        fs::remove_dir_all(work.root).unwrap();
+    };
+    pack(work, "initial");
+    let next = p.join("catalog-only");
+    let raw = fs::read(next.join("runtime-windows-x64.json")).unwrap();
+    let offer = s.check(&raw).unwrap();
+    let catalog = &offer.target.catalog;
+    assert_eq!(offer.missing, [catalog.clone()]);
+    let bytes = fs::read(next.join(catalog.url.rsplit('/').next().unwrap())).unwrap();
+    assert!(s
+        .cache_download(&offer, catalog, &bytes[..bytes.len() - 1])
+        .is_err());
+    s.cache_download(&offer, catalog, &bytes).unwrap();
+    let staged = s.stage(&raw, &offer.id).unwrap();
+    probe(
+        &staged,
+        Path::new(&std::env::var_os("KARTO_RUNTIME_PYTHON").unwrap()),
+    )
+    .unwrap();
+    assert_eq!(s.current(false).unwrap().snapshot, snapshot);
+    let selected = s.proposal(&raw, &offer.id).unwrap();
+    s.commit(&selected).unwrap();
+    // Reopen using only the installed data root and public keys, with no source or transport.
+    let keys = s.keys.clone();
+    drop(s);
+    let offline = Store::new(temp.path(), WINDOWS, "1.0.0", keys).unwrap();
+    let updated = offline.current(true).unwrap().snapshot;
+    assert_eq!(updated.catalog_version, "1.0.1");
+    pack(updated, "updated");
+    offline.commit(&offline.rollback().unwrap()).unwrap();
+    assert_eq!(offline.current(false).unwrap().snapshot, snapshot);
+    pack(offline.current(true).unwrap().snapshot, "rollback");
 }
 
 #[test]
@@ -400,6 +453,23 @@ fn managed_plans_ignore_legacy_and_mismatched_inputs() {
         );
         assert!(cmd.arguments.contains(&req.source_path));
     }
+    let x64 = plan(WindowsX64);
+    let data = Path::new(&x64.env_overrides["KARTO_DATA_DIR"]);
+    assert!(data.starts_with(&paths.root) && !data.starts_with(&snapshot.root));
+    fs::create_dir_all(data.join("build-work")).unwrap();
+    fs::create_dir_all(data.join("cache")).unwrap();
+    fs::write(data.join("cache/pipeline.cache"), "game").unwrap();
+    let session = store
+        .snapshot(snapshot.root.file_name().unwrap().to_str().unwrap(), true)
+        .unwrap();
+    assert_eq!(session.x64_data(&paths), data);
+    session.prepare_x64(&paths).unwrap();
+    fs::remove_dir_all(session.root).unwrap();
+    assert!(!data.join("build-work").exists());
+    assert_eq!(
+        fs::read(data.join("cache/pipeline.cache")).unwrap(),
+        b"game"
+    );
     let dir = seed::directory(&paths, &snapshot, Android, &input, tid)
         .unwrap()
         .join(tid);

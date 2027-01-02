@@ -80,6 +80,12 @@ class RuntimeReleaseTests(unittest.TestCase):
             release.dump(root / "keys.json", keys)
             with patch.dict(os.environ, ephemeral):
                 release.create(candidate(root), keys)
+                updated = candidate(root)
+                updated.out = root / "catalog-only"
+                updated.catalog = "1.0.1"
+                updated.revision = 2
+                release.create(updated, keys)
+            shutil.copyfile(Path(__file__).with_name("runtime_pack_fixture.py"), root / "pack.py")
             feed = json.loads((root / "windows/runtime-windows-x64.json").read_bytes())
             target = json.loads(base64.b64decode(feed["payload"]))["target"]
             self.assertEqual(target["engineId"], release.engine.engine_id(ROOT))
@@ -90,3 +96,16 @@ class RuntimeReleaseTests(unittest.TestCase):
                             "-p", "karto-core", "--lib", "runtime::tests::exported_tree", "--", "--ignored", "--exact"],
                            cwd=ROOT, check=True, timeout=600,
                            env=dict(os.environ, KARTO_RUNTIME_FIXTURE=tmp, KARTO_RUNTIME_PYTHON=sys.executable))
+            # The packaging process never sees the SDK, JDK or Git on PATH.
+            verifier = shutil.which("apksigner")
+            if verifier:
+                certificates = set()
+                for name in ("initial", "updated", "rollback"):
+                    apk = root / "consumer" / name / "fixture.apk"
+                    result = subprocess.check_output([verifier, "verify", "--verbose", "--print-certs", apk],
+                                                     timeout=30, text=True)
+                    self.assertIn("Verified using v2 scheme (APK Signature Scheme v2): true", result)
+                    cert = next(line for line in result.splitlines() if "certificate SHA-256 digest:" in line)
+                    certificates.add(cert)
+                    print(name, "APK v2 verified", release.digest(apk))
+                self.assertEqual(len(certificates), 1)

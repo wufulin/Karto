@@ -197,6 +197,7 @@ public struct ManagedRuntime: Sendable {
         for name in ["build_ipa_from_nsp.py", "build_android_from_nsp.py"] {
             try await check(python, ["-B", "engine/scripts/\(name)", "--help"])
         }
+        try await check(python, ["-I", "-B", "engine/dm/mac/pack_app.py", "--help"])
         try await check("/bin/bash", ["-n", "ios-shell/build_shell.sh"])
         for file in ["dm/tools/nx_extract_bin/nx_extract", "dm/gfx/tools/dmsh_xlate_bin/dmsh_xlate",
                      "dm/gfx/tools/spirv_cross_bin/spirv-cross"] {

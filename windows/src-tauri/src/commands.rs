@@ -399,6 +399,12 @@ pub fn start_export_session(
                 .map_err(|e| e.to_string())?,
         );
     }
+    if let Some(snapshot) = plans.iter()
+        .find(|plan| plan.platform == PlatformTarget::WindowsX64)
+        .and_then(|plan| plan.runtime.as_ref())
+    {
+        snapshot.prepare_x64(&state.paths).map_err(|e| e.to_string())?;
+    }
     let sid = session_id
         .filter(|s| !s.trim().is_empty())
         .unwrap_or_else(|| {
