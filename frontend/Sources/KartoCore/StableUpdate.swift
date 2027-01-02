@@ -115,8 +115,14 @@ private struct Revision: Codable, Equatable {
 }
 
 public struct StableUpdate: Sendable {
+    #if KARTO_GU3 && arch(arm64)
+    // Only the dedicated arm64 rehearsal binary can reach this isolated TLS origin.
+    static let feed = "https://localhost:18443/stable.json"
+    static let releases = "https://localhost:18443/v"
+    #else
     static let feed = "https://wufulin.github.io/Karto/updates/v1/stable.json"
     static let releases = "https://github.com/wufulin/Karto/releases/download/v"
+    #endif
     static let slot = "macos-arm64-dmg"
     public let directory: URL
     public let version: String

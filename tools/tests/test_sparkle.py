@@ -93,3 +93,58 @@ class SparkleTests(unittest.TestCase):
             path.write_bytes(b"synthetic other bytes")
             with self.assertRaisesRegex(ValueError, "final versioned"):
                 update_release.sign_sparkle(path, artifact, keys, "1.0.0", 10001)
+
+
+class RehearsalTests(unittest.TestCase):
+    def test_isolated_pair_feed_and_replacement(self):
+        import gu3_rehearsal as gu3
+        roots, secrets = gu3.disposable_keys()
+        self.assertEqual(len({group["gu3"] for group in roots.values()}), 4)
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            path = root / "site/v0.0.2/Karto-0.0.2-macos-arm64.dmg"
+            path.parent.mkdir(parents=True)
+            path.write_bytes(b"synthetic GU3 B")
+            meta = dict(version=gu3.B, buildNumber=10002, artifact=path.name, sha256=update_release.digest(path),
+                        size_bytes=path.stat().st_size, signed=True, notarized=True, notary_submission_id="fixture")
+            for changes in (dict(version=gu3.A), dict(signed=False), dict(notarized=False),
+                            dict(notary_submission_id=""), dict(sha256="0" * 64)):
+                with self.assertRaisesRegex(ValueError, "final, notarized"):
+                    gu3.write_feed(root, meta | changes, roots, secrets, "a" * 40)
+            # Linux has no Sparkle binary. The macOS test and signing job use the pinned tool.
+            if sys.platform == "darwin" and gu3.SIGN_UPDATE.is_file():
+                gu3.write_feed(root, meta, roots, secrets, "a" * 40)
+            else:
+                with patch.object(gu3, "verify_sparkle"):
+                    gu3.write_feed(root, meta, roots, secrets, "a" * 40)
+            manifest = path.with_name("update-manifest.json")
+            artifact = json.loads(manifest.read_bytes())["artifacts"][gu3.SLOT]
+            self.assertEqual(artifact["url"], gu3.ORIGIN + "v0.0.2/" + path.name)
+            self.assertEqual(artifact["sparkle"]["appcastSha256"], update_release.digest(path.with_name("appcast.xml")))
+            self.assertNotEqual(artifact["signature"]["value"], artifact["sparkle"]["edSignature"])
+            for revision, snapshot in enumerate(("site/stable", "withdrawals/paused", "withdrawals/revoked"), 1):
+                envelope = json.loads((root / (snapshot + ".json")).read_bytes())
+                index = json.loads(base64.b64decode(envelope["payload"]))
+                self.assertEqual(index["revision"], revision)
+                self.assertEqual(index["revokedSha256"], [meta["sha256"]] if revision == 3 else [])
+                self.assertEqual(index["targets"][gu3.SLOT]["state"], "paused" if revision == 2 else "active")
+            for file in root.rglob("*"):
+                if file.is_file():
+                    self.assertNotIn(b"PRIVATE KEY", file.read_bytes())
+                    self.assertNotIn(b"github.com", file.read_bytes())
+            path.write_bytes(b"synthetic GU3 X")
+            with self.assertRaisesRegex(ValueError, "final, notarized"):
+                gu3.write_feed(root, meta, roots, secrets, "a" * 40)
+
+    def test_gu3_requires_protected_manual_signing(self):
+        import gu3_rehearsal as gu3
+        for ref, event, flags in [
+            ("refs/heads/main", "push", ["--require-notarize"]),
+            ("refs/heads/test", "workflow_dispatch", ["--require-notarize"]),
+            ("refs/heads/main", "workflow_dispatch", ["--require-notarize", "--skip-verify-mount"]),
+            ("refs/heads/main", "workflow_dispatch", ["--unsigned"]),
+        ]:
+            with patch.dict(os.environ, GITHUB_REF=ref, GITHUB_EVENT_NAME=event), \
+                    patch.object(sys, "argv", ["gu3_rehearsal.py", "build", *flags]), \
+                    self.assertRaisesRegex(ValueError, "manual main signing"):
+                gu3.main()

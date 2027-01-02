@@ -484,6 +484,12 @@ def clean_bundle_detritus(root: Path) -> None:
         run_cmd(["xattr", "-cr", str(root)], check=False)
 
 
+def update_keys_resource(resources: Path) -> Path:
+    # SwiftPM's Darwin bundle layout depends on the selected build system.
+    resource, = (resources / "Karto_KartoCore.bundle").rglob("update-keys.json")
+    return resource
+
+
 def assemble_app_bundle(
     *,
     repo_root: Path,
@@ -493,6 +499,7 @@ def assemble_app_bundle(
     plist_version: str,
     build_number: int | None = None,
     generate_icon: bool = True,
+    gu3_keys: dict | None = None,
 ) -> Path:
     executable = bin_dir / "KartoApp"
     if not executable.is_file():
@@ -523,6 +530,8 @@ def assemble_app_bundle(
         raise PackagingError("Wrong Sparkle version or broken framework links")
     shutil.copytree(framework, app_bundle / "Contents/Frameworks/Sparkle.framework", symlinks=True)
     roots = json.loads((repo_root / "frontend/Sources/KartoCore/Resources/update-keys.json").read_text())
+    if gu3_keys is not None:
+        roots = gu3_keys
     sparkle = roots.get("sparkle", {})
     if len(sparkle) > 1:
         raise PackagingError("Rotate Sparkle keys with a manual bridge release")
@@ -530,6 +539,10 @@ def assemble_app_bundle(
     for bundle in sorted(bin_dir.glob("*.bundle")):
         if bundle.is_dir():
             shutil.copytree(bundle, resources_dir / bundle.name, symlinks=True)
+
+    if gu3_keys is not None:
+        # Only change the staged copy. Never edit SwiftPM inputs or its cached bundle.
+        update_keys_resource(resources_dir).write_text(json.dumps(gu3_keys))
 
     if generate_icon:
         icon_src = repo_root / ICON_SOURCE_REL
@@ -699,7 +712,8 @@ def notarize_and_staple_dmg(dmg_path: Path, auth: NotaryAuth) -> dict:
     return payload
 
 
-def verify_dmg_artifact(dmg_path: Path, *, expect_notarized: bool = False, verify_mount: bool = True) -> dict:
+def verify_dmg_artifact(dmg_path: Path, *, expect_notarized: bool = False, verify_mount: bool = True,
+                        inspect_app=None) -> dict:
     if not dmg_path.is_file():
         raise PackagingError(f"DMG not found: {dmg_path}")
 
@@ -774,6 +788,8 @@ def verify_dmg_artifact(dmg_path: Path, *, expect_notarized: bool = False, verif
                 )
                 app_spctl_ok = app_spctl.returncode == 0
                 app_spctl_detail = (app_spctl.stderr or app_spctl.stdout or "").strip()
+                if inspect_app is not None:
+                    inspect_app(mounted_app)
             finally:
                 run_cmd(["hdiutil", "detach", str(mount_point), "-quiet"], check=False)
 
@@ -868,7 +884,7 @@ def cmd_doctor(args: argparse.Namespace) -> int:
     return 0
 
 
-def cmd_build(args: argparse.Namespace) -> int:
+def cmd_build(args: argparse.Namespace, *, gu3_keys=None, inspect_app=None) -> int:
     repo_root = Path(args.repo_root).resolve()
     raw_version = args.version or detect_git_version(repo_root)
     safe_version, plist_version = normalize_version(raw_version)
@@ -912,7 +928,7 @@ def cmd_build(args: argparse.Namespace) -> int:
     out_dir = Path(args.out_dir).resolve()
     entitlements = Path(args.entitlements).resolve() if args.entitlements else None
 
-    say(f"Assembling {BC.APP_NAME}.app (version={safe_version}, CFBundleVersion={plist_version})")
+    say(f"Assembling {BC.APP_NAME}.app (version={safe_version}, CFBundleShortVersionString={plist_version})")
     app_bundle = assemble_app_bundle(
         repo_root=repo_root,
         bin_dir=bin_dir,
@@ -920,6 +936,7 @@ def cmd_build(args: argparse.Namespace) -> int:
         display_version=safe_version,
         build_number=args.build_number,
         plist_version=plist_version,
+        gu3_keys=gu3_keys,
     )
 
     sign_app_bundle(
@@ -961,6 +978,7 @@ def cmd_build(args: argparse.Namespace) -> int:
     verify_summary = verify_dmg_artifact(
         dmg_path,
         expect_notarized=notarized,
+        inspect_app=inspect_app,
         verify_mount=not args.skip_verify_mount,
     )
 

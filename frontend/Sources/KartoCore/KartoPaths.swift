@@ -22,8 +22,12 @@ public struct KartoPaths: Sendable, Equatable {
         let appSupport = homeDirectory
             .appendingPathComponent("Library", isDirectory: true)
             .appendingPathComponent("Application Support", isDirectory: true)
-            .appendingPathComponent(BrandConfig.dataDirectoryName, isDirectory: true)
-        return KartoPaths(root: appSupport)
+        #if KARTO_GU3 && arch(arm64)
+        let directory = BrandConfig.dataDirectoryName + "-GU3"
+        #else
+        let directory = BrandConfig.dataDirectoryName
+        #endif
+        return KartoPaths(root: appSupport.appendingPathComponent(directory, isDirectory: true))
     }
 
     public var configDirectory: URL { root.appendingPathComponent("config", isDirectory: true) }
