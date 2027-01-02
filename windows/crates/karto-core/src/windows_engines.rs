@@ -409,7 +409,7 @@ pub fn plan_from_source(
                         "--progress".into(),
                         "json".into(),
                     ];
-                    if runtime.is_some() {
+                    if let Some(snapshot) = runtime {
                         env_overrides.insert(
                             "KARTO_DEX_TEMPLATE".into(),
                             repo_root
@@ -419,7 +419,7 @@ pub fn plan_from_source(
                         );
                         env_overrides.insert(
                             "KARTO_DATA_DIR".into(),
-                            repo_root.join("scratch").to_string_lossy().into_owned(),
+                            snapshot.x64_data(paths).to_string_lossy().into_owned(),
                         );
                         args.extend([
                             "--work-dir".into(),
