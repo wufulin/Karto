@@ -25,6 +25,7 @@ $data = 'C:\Local\Karto'
 $custom = 'D:\Apps\Karto'
 Assert-Equal (Choose-Root $standard $standard $null @($data)) $standard
 Assert-Equal (Choose-Root $standard $standard $data @($data)) $standard
+Assert-Equal (Choose-Root $standard $standard "$env:LOCALAPPDATA\Programs{{product_name}}" @($data)) $standard
 Assert-Equal (Choose-Root $standard $standard $custom @($data)) $custom
 Assert-Equal (Choose-Root $custom $standard $data @($data)) $custom
 foreach ($bad in @($data,'C:\Local','c:\local\KARTO\saves','D:\custom\data')) {
@@ -64,6 +65,56 @@ try {
         Assert-Equal $reg.values.InstallLocation "$standard\app-new"
         Assert-Equal $reg.values.ContainsKey('KartoMigration') $false
     }
+    # Exercise a registered upgrade with a real on-disk manifest. On non-Windows
+    # hosts the synthetic tree uses native temp paths, not Windows drive letters.
+    if ($env:OS -ne 'Windows_NT') {
+        function Safe-Path([string]$Path) {
+            if (![IO.Path]::GetFullPath($Path).StartsWith("$root/")) { throw 'Outside test root' }
+            return $Path
+        }
+    }
+    $dataRoots = @((Join-Path $root 'library'))
+    $oldDir = Join-Path $root ('app-' + [guid]::NewGuid().ToString('N'))
+    $newDir = Join-Path $root ('app-' + [guid]::NewGuid().ToString('N'))
+    $old = @{dir=$oldDir; root=$root}
+    $hashes = @{}
+    foreach ($dir in @($oldDir,$newDir)) {
+        [IO.Directory]::CreateDirectory($dir) | Out-Null
+        foreach ($name in $files) {
+            $path = Join-Path $dir $name
+            [IO.File]::WriteAllText($path, $name)
+            $hashes[$name] = (Get-FileHash -LiteralPath $path).Hash
+        }
+    }
+    $reg = [MemoryRegistry]::new()
+    $reg.values = @{InstallLocation=$oldDir; KartoFiles=($hashes | ConvertTo-Json -Compress)}
+    $reg.interrupt = 11
+    try { Switch-Entry $root $newDir $old $hashes }
+    catch { if ($_.Exception.Message -notmatch 'interrupted') { throw } }
+    Assert-Equal $reg.values.InstallLocation $oldDir
+    Assert-Equal $reg.values.ContainsKey('KartoRetired') $false
+    Assert-Equal (Get-ChildItem $oldDir).Count 5
+
+    Assert-Equal (Test-Retirable $old $oldDir) $false
+    Assert-Equal (Test-Retirable @{dir=$oldDir;root=$newDir} $newDir) $false
+    Assert-Equal (Test-Retirable @{dir=$dataRoots[0];root=$root} $newDir) $false
+    $dataRoots += $oldDir
+    Assert-Equal (Test-Retirable $old $newDir) $false
+    $dataRoots = @($dataRoots[0])
+    Switch-Entry $root $newDir $old $hashes
+    Assert-Equal $reg.values.InstallLocation $newDir
+    Assert-Equal $reg.values.ContainsKey('KartoRetired') $true
+    # A crash during cleanup leaves the record, not a reason to roll back to A.
+    [IO.File]::Delete((Join-Path $oldDir 'NOTICE'))
+    [IO.File]::WriteAllText((Join-Path $oldDir 'LICENSE'),'changed')
+    [IO.File]::WriteAllText((Join-Path $oldDir 'unknown.dat'),'mine')
+    Remove-RetiredInstall
+    Remove-RetiredInstall
+    Assert-Equal $reg.values.ContainsKey('KartoRetired') $false
+    Assert-Equal (Get-ChildItem $oldDir).Count 2
+    Assert-Equal ([IO.File]::ReadAllText((Join-Path $oldDir 'LICENSE'))) 'changed'
+    Assert-Equal ([IO.File]::ReadAllText((Join-Path $oldDir 'unknown.dat'))) 'mine'
+    Assert-Equal (Get-ChildItem $newDir).Count 5
     foreach ($file in $original.Keys) { Assert-Equal (Get-FileHash $file).Hash $original[$file] }
     'Migration plan, rollback and recovery passed.'
 } finally {

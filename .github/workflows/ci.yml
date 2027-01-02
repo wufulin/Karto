@@ -116,6 +116,14 @@ jobs:
           Set-Location windows/src-tauri
           npx --yes '@tauri-apps/cli@2.13.1' build --debug --bundles nsis
 
+      - name: Verify rendered NSIS default path, replacement and uninstall
+        if: matrix.os == 'windows-latest'
+        timeout-minutes: 6
+        shell: pwsh
+        env:
+          KARTO_RUNNER: ${{ runner.environment }}
+        run: ./tools/tests/test_installed_nsis.ps1
+
       - name: Run karto-core and CLI tests
         if: steps.rust_check.outputs.present == 'true'
         shell: bash
