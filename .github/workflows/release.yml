@@ -12,6 +12,10 @@ on:
         description: "Verify signed and notarized macOS DMG only (no tag, Release or Pages)"
         default: false
         type: boolean
+      verify_gu3:
+        description: "With verify_macos on main only: isolated GU3 A/B pair and 72-hour test feed"
+        default: false
+        type: boolean
       bump:
         description: "SemVer bump mode (auto inspects commits; ignored when tag is set)"
         required: false
@@ -80,6 +84,7 @@ jobs:
           REF_NAME: ${{ github.ref_name }}
           INPUT_TAG: ${{ inputs.tag }}
           VERIFY_MACOS: ${{ inputs.verify_macos }}
+          VERIFY_GU3: ${{ inputs.verify_gu3 }}
           INPUT_BUMP: ${{ inputs.bump }}
           INPUT_DRAFT: ${{ inputs.draft }}
         run: |
@@ -92,6 +97,9 @@ jobs:
             PLAN_EVENT="push"
           fi
 
+          if [ "${VERIFY_GU3}" = "true" ]; then
+            test "$VERIFY_MACOS" = true && test "$GITHUB_REF" = refs/heads/main || exit 1
+          fi
           if [ "${VERIFY_MACOS}" = "true" ]; then
             INPUT_TAG="v0.0.0-signing.${GITHUB_RUN_ID}.${GITHUB_RUN_ATTEMPT}"
           fi
@@ -196,12 +204,27 @@ jobs:
           persist-credentials: false
 
       - name: Build KartoApp release binary
+        if: ${{ !inputs.verify_gu3 }}
         run: swift build -c release --package-path frontend --product KartoApp
+
+      - name: Set up Python for GU3 metadata verification
+        if: inputs.verify_gu3
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Build isolated GU3 binary
+        if: inputs.verify_gu3
+        run: |
+          test "$(uname -m)" = arm64
+          swift build -c release --package-path frontend --product KartoApp -Xswiftc -DKARTO_GU3
+          echo "$(brew --prefix openssl@3)/bin" >> "$GITHUB_PATH"
 
       - name: Build and verify macOS installer
         id: sign
         env:
           VERSION: ${{ needs.plan-release.outputs.version }}
+          VERIFY_GU3: ${{ inputs.verify_gu3 }}
           REQUIRE_SIGNING: ${{ github.repository == 'wufulin/Karto' || inputs.verify_macos }}
           DEVELOPER_ID_G2: ${{ vars.MACOS_DEVELOPER_ID_G2_BASE64 }}
           CERT_P12_B64: ${{ secrets.MACOS_CERT_P12_BASE64 }}
@@ -269,7 +292,11 @@ jobs:
             PKG_ARGS+=(--unsigned)
           fi
 
-          python3 -B tools/package_macos_app.py "${PKG_ARGS[@]}"
+          if [ "$VERIFY_GU3" = true ]; then
+            python3 -B tools/gu3_rehearsal.py "${PKG_ARGS[@]}"
+          else
+            python3 -B tools/package_macos_app.py "${PKG_ARGS[@]}"
+          fi
 
       - name: Clean up temporary macOS signing keychain & API key
         if: always()
@@ -279,7 +306,25 @@ jobs:
             security delete-keychain "${RUNNER_TEMP}/karto-signing.keychain-db" || true
           fi
 
+      - name: Verify isolated GU3 pair with the Swift client
+        if: inputs.verify_gu3
+        env:
+          KARTO_GU3_PAIR: ${{ github.workspace }}/dist/gu3
+        run: |
+          test -s "$KARTO_GU3_PAIR/pair.json"
+          swift test --package-path frontend -Xswiftc -DKARTO_GU3 --filter GU3RehearsalTests
+
+      - name: Upload GU3 test materials only
+        if: inputs.verify_gu3
+        uses: actions/upload-artifact@v4
+        with:
+          name: karto-macos-gu3
+          path: dist/gu3/
+          retention-days: 3
+          if-no-files-found: error
+
       - name: Upload macOS DMG installer artifact
+        if: ${{ !inputs.verify_gu3 }}
         uses: actions/upload-artifact@v4
         with:
           name: karto-macos-release
@@ -288,10 +333,26 @@ jobs:
             dist/meta/macos.json
           if-no-files-found: error
 
+  gu3-launch:
+    name: "GU3 signed app restart and data checks (no installation)"
+    needs: build-macos
+    if: inputs.verify_macos && inputs.verify_gu3
+    runs-on: macos-15
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: karto-macos-gu3
+          path: dist/gu3
+      - run: python3 -B tools/gu3_launch.py
+
   build-windows:
     name: "Build Windows 11 x64 Installers (NSIS .exe & .msi)"
     needs: [plan-release, gate-repo, gate-engine-tests, gate-macos-swift, gate-windows-rust]
-    if: needs.plan-release.outputs.should_release == 'true' && !inputs.verify_macos
+    if: needs.plan-release.outputs.should_release == 'true' && !inputs.verify_macos && !inputs.verify_gu3
     runs-on: windows-latest
     steps:
       - name: Checkout repository
@@ -356,7 +417,7 @@ jobs:
     name: "Tag, SBOM, SHA256 & Publish Release"
     environment: update-signing
     needs: [plan-release, build-macos, build-windows]
-    if: needs.plan-release.outputs.should_release == 'true' && !inputs.verify_macos
+    if: needs.plan-release.outputs.should_release == 'true' && !inputs.verify_macos && !inputs.verify_gu3
     runs-on: ubuntu-latest
     permissions:
       contents: write

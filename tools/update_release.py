@@ -29,12 +29,16 @@ def digest(path):
         return hashlib.file_digest(f, "sha256").hexdigest()
 
 
-def sign(path, role, keys):
-    key_id = os.environ[f"{role.upper()}_KEY_ID"]
+def sign(path, role, keys, *, ephemeral=None):
+    if ephemeral is None:
+        key_id = os.environ[f"{role.upper()}_KEY_ID"]
+        pem = base64.b64decode(os.environ[f"{role.upper()}_KEY_B64"], validate=True)
+    else:
+        key_id, pem = ephemeral
     public = keys[role][key_id]
     with tempfile.TemporaryDirectory() as scratch:
         private = Path(scratch) / "private.pem"
-        private.write_bytes(base64.b64decode(os.environ[f"{role.upper()}_KEY_B64"], validate=True))
+        private.write_bytes(pem)
         derived = subprocess.check_output(["openssl", "pkey", "-in", private, "-pubout", "-outform", "DER"],
                                           timeout=10, stdin=subprocess.DEVNULL)
         if derived != bytes.fromhex("302a300506032b6570032100") + base64.b64decode(public, validate=True):
@@ -59,13 +63,13 @@ def check_keys(keys):
     return bool(values)
 
 
-def sign_sparkle(path, artifact, keys, version, build):
+def sign_sparkle(path, artifact, keys, version, build, *, release=RELEASE, ephemeral=None):
     """Sparkle 2.11 signed feed format, verified against upstream sign_update in macOS tests."""
     if (path.name != f"Karto-{version}-macos-arm64.dmg" or
-            artifact["url"] != f"{RELEASE}v{version}/{path.name}" or
+            artifact["url"] != f"{release}v{version}/{path.name}" or
             digest(path) != artifact["sha256"] or path.stat().st_size != artifact["size"]):
         raise ValueError("Sparkle must sign the final versioned DMG")
-    signed = sign(path, "sparkle", keys)
+    signed = sign(path, "sparkle", keys, ephemeral=ephemeral)
     signature = signed["signature"]
     feed = path.parent / "appcast.xml"
     payload = (
@@ -80,12 +84,12 @@ def sign_sparkle(path, artifact, keys, version, build):
         f'sparkle:edSignature="{signature}"/></item></channel></rss>\n'
     ).encode()
     feed.write_bytes(payload)
-    seal = sign(feed, "sparkle", keys)
+    seal = sign(feed, "sparkle", keys, ephemeral=ephemeral)
     if signed["keyId"] != seal["keyId"] or digest(path) != artifact["sha256"]:
         raise ValueError("Sparkle key or DMG changed while signing")
     trailer = f'<!-- sparkle-signatures:\nedSignature: {seal["signature"]}\nlength: {len(payload)}\n-->\n'
     feed.write_bytes(payload + trailer.encode())
-    artifact["sparkle"] = dict(appcastUrl=f"{RELEASE}v{version}/appcast.xml",
+    artifact["sparkle"] = dict(appcastUrl=f"{release}v{version}/appcast.xml",
                                keyId=signed["keyId"], edSignature=signature, appcastSha256=digest(feed))
 
 

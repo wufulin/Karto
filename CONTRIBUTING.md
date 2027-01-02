@@ -137,6 +137,7 @@ cargo test --manifest-path windows/Cargo.toml -p karto-core -p karto-core-cli
        - **或 Apple ID**：`APPLE_ID`、`APPLE_TEAM_ID`、`APPLE_APP_PASSWORD`
      - 若运行器缺少 G2 中间证书，将 [Apple Developer ID - G2](https://www.apple.com/certificateauthority/) 的 DER 文件以 Base64 存入环境变量 `MACOS_DEVELOPER_ID_G2_BASE64`。导入前核对 SHA-256，证书轮换时同步核验并更新工作流中的摘要。
      - 在 `main` 运行 `gh workflow run release.yml --ref main -f verify_macos=true`。此模式忽略其他版本输入，跑五项门禁，仅上传 `karto-macos-release`。下载后用 `python3 -B tools/package_macos_app.py verify --dmg <路径> --require-notarized` 复核。演练不创建标签、草稿或正式 Release，不刷新官网。
+     - [GU3 双版本签名演练](docs/09-client-online-update-spec.md#61-u3-隔离验证与回退)使用 `gh workflow run release.yml --ref main -f verify_macos=true -f verify_gu3=true`。只保存三天的 `karto-macos-gu3` 测试材料，禁止在日常系统安装。单选 `verify_gu3` 会在规划阶段失败。
      - 正式仓库缺少签名或公证凭据、验签失败时停止发布。恢复上次可用的整套凭据后先演练，再从 `main` 重试发布。撤销签名权限时移除环境 Secrets，保留分支限制。无凭据的派生仓库仍可构建 `-unsigned` 包。
    - **本机 macOS 签名与公证**：
      ```bash

@@ -30,10 +30,7 @@ private final class Transfer: NSObject, URLSessionDataDelegate, @unchecked Senda
     func urlSession(_ session: URLSession, task: URLSessionTask,
                     willPerformHTTPRedirection response: HTTPURLResponse, newRequest request: URLRequest,
                     completionHandler: @escaping @Sendable (URLRequest?) -> Void) {
-        guard task.originalRequest?.url?.absoluteString.hasPrefix(StableUpdate.releases) == true,
-              let url = request.url, url.scheme == "https", url.host == "release-assets.githubusercontent.com",
-              url.user == nil, url.password == nil, url.port == nil,
-              url.path.hasPrefix("/github-production-release-asset/"), task.currentRequest?.url?.host == "github.com"
+        guard DesktopUpdateSource.allowsRedirect(from: task.currentRequest?.url, to: request.url)
         else {
             failure = .invalid
             completionHandler(nil)
@@ -61,6 +58,14 @@ private final class Transfer: NSObject, URLSessionDataDelegate, @unchecked Senda
 }
 
 struct DesktopUpdateSource: UpdateSource {
+    static func allowsRedirect(from origin: URL?, to destination: URL?) -> Bool {
+        guard let origin, origin.host == "github.com", origin.absoluteString.hasPrefix(StableUpdate.releases),
+              let url = destination, url.scheme == "https", url.host == "release-assets.githubusercontent.com",
+              url.user == nil, url.password == nil, url.port == nil,
+              url.path.hasPrefix("/github-production-release-asset/") else { return false }
+        return true
+    }
+
     func get(_ url: String, limit: Int) async throws -> Data {
         try Task.checkCancellation()
         guard let endpoint = URL(string: url) else { throw UpdateError.invalid }

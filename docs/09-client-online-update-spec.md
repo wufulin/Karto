@@ -189,7 +189,17 @@ flowchart TD
 
 ### 6.1 U3 隔离验证与回退
 
-**生产状态。** 按 D-023 以首个正式发布版本为起点。没有可信 Sparkle 公钥、签名目标或可写的正式安装位置时只走 U1。普通构建不会创建 `SPUUpdater`。仅在独立 Apple Silicon 测试环境以 `swift build -c release --package-path frontend --product KartoApp -Xswiftc -DKARTO_GU3` 编译候选，再将对应的构建目录交给打包工具的 `--bin-dir`。测试根只放在临时副本，禁止写入正式仓库或生产频道。编译参数不能替代正式签名、公证、票据、隔离测试源和审批。
+**生产状态。** 按 D-023 以首个正式发布版本为起点。没有可信 Sparkle 公钥、签名目标或可写的正式安装位置时只走 U1。普通构建不会创建 `SPUUpdater`。正式签名演练仅允许在 `main` 通过受保护的 `macos-signing` 作业执行。一次性测试根只写入暂存的应用副本。默认构建、生产公钥、推送索引和历史迁移保护保持不变。
+
+**签名演练。** 在 [Release 工作流](../.github/workflows/release.yml) 手动同时选中 `verify_macos` 和 `verify_gu3`。五项门禁通过后以 `-Xswiftc -DKARTO_GU3` 构建 arm64 客户端。[演练工具](../tools/gu3_rehearsal.py) 对同一次构建生成测试版本 A（0.0.1）和 B（0.0.2），构建号递增。两个 DMG 分别签名、公证、装订并只读回挂，复核版本、测试根、嵌套签名及团队。仅对最终 B 生成双签名、单项 appcast、签名清单和三个递增的频道快照。频道、清单、DMG 和 Sparkle 分别使用临时密钥，不读生产更新私钥。
+
+仅上传保留三天的 `karto-macos-gu3`。核对 `pair.json` 中的提交、两份摘要、构建号、公证编号及公钥。签名作业离线重放 Swift 客户端协议，另一个无签名凭据的 GitHub 托管 Mac 作业在不同临时目录分别启动两版、模拟进程中断并重启，检查合成偏好、存档和导出文件。启动检查不执行应用替换，不能证明框架能接手安装。
+
+**独立实机复验。** 只在一次性 Apple Silicon 系统中进行，确认无现有安装、无日常用户数据、未继承 `KARTO_DATA_DIR`。演练版默认数据目录为 `Karto-GU3`。将产物中仅 `site/` 作为 `https://localhost:18443/` 的只读静态根，限回环访问，使用该测试系统已信任且匹配 localhost 的 TLS 证书，不关闭信任校验。索引有效期 72 小时，过期需重新演练，禁止续用旧版本密钥或混用不同批次。
+
+1. 分别对两份 DMG 执行 `python3 -B tools/package_macos_app.py verify --require-notarized --dmg <文件>`。从只读卷确认不可原地安装，再手动将 `baseline/` 中的 A 装到「应用程序」。写入合成数据并记录摘要，建立独立系统快照。
+2. 从「检查更新」确认 B、下载并准备安装。分支复验 Sheet 阻止、取消后退出、断网、异常重定向、同版本文件替换、确认前后进程提前结束。分别将 `withdrawals/paused.json`、`withdrawals/revoked.json` 原子替换到测试站点 `stable.json`，验证不能继续交接，撤回后缓存被删除。每次恢复到更低修订前还原完整测试系统快照。
+3. 成功路径由用户确认安装并重启。核对正式位置、B 的版本和构建、团队、启动自检、合成数据摘要和待装记录清理。补测卸载重装与中断恢复。失败时关闭测试源，保留脱敏记录并销毁一次性系统，继续 U1。
 
 **依赖与出包。** [SwiftPM](../frontend/Package.swift) 锁定 [Sparkle 2.11.0 官方分发包](https://github.com/sparkle-project/Sparkle/blob/2.11.0/Package.swift) 及 SHA-256，SBOM 和 NOTICE 随包记录。将框架保留符号链接和执行权限复制到 `Contents/Frameworks`，运行路径为 `@executable_path/../Frameworks`。Developer ID 签名由内到外覆盖 Autoupdate、Updater、两个 XPC 服务、框架和应用，启用 Hardened Runtime 和时间戳。对最终 DMG 公证、装订、验证票据并只读挂载，核对同一团队、应用标识和两层 Gatekeeper 结果。重新签名或装订必须重做后续签名及回读。
 
