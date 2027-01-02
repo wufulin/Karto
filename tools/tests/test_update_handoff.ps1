@@ -40,3 +40,8 @@ try {
 } finally {
     [IO.Directory]::Delete($dir, $true)
 }
+
+# A backslash immediately before a Handlebars expression escapes it. A literal
+# placeholder in the default root also breaks detection of the default path.
+$template = Get-Content -Raw (Join-Path $PSScriptRoot '../../windows/src-tauri/installer/karto.nsi')
+if ($template.Contains('\{{product_name}}')) { throw 'Escaped product in NSIS destination' }
