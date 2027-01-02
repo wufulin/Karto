@@ -96,6 +96,23 @@ class SparkleTests(unittest.TestCase):
 
 
 class RehearsalTests(unittest.TestCase):
+    @unittest.skipUnless(sys.platform == "darwin", "Requires Apple clang and lipo")
+    def test_gu3_macho_architecture_gate(self):
+        import gu3_rehearsal as gu3
+        # Exercise the real Xcode toolchain without executing either test binary.
+        source = (f'const char feed[] = "{gu3.ORIGIN}stable.json";\n'
+                  f'const char releases[] = "{gu3.ORIGIN}v";\n')
+        with tempfile.TemporaryDirectory() as tmp:
+            binary = Path(tmp) / "GU3 test.o"
+            for arch in ("arm64", "x86_64"):
+                subprocess.run(["xcrun", "clang", "-arch", arch, "-x", "c", "-c", "-", "-o", binary],
+                               input=source, text=True, check=True, timeout=30)
+                if arch == "arm64":
+                    gu3.check_binary(binary)
+                else:
+                    with self.assertRaises(subprocess.CalledProcessError):
+                        gu3.check_binary(binary)
+
     def test_isolated_pair_feed_and_replacement(self):
         import gu3_rehearsal as gu3
         roots, secrets = gu3.disposable_keys()
