@@ -30,6 +30,8 @@ UninstPage instfiles
     MessageBox MB_OK|MB_ICONSTOP "Karto — $1" /SD IDOK
     SetErrorLevel 1
     Abort
+  StrCmp $1 "" +2
+    DetailPrint "$1"
 !macroend
 
 Function .onInit
