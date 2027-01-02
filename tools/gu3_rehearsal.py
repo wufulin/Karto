@@ -39,7 +39,8 @@ def check_binary(path):
     if (any((ORIGIN + suffix).encode() not in executable for suffix in ("stable.json", "v"))
             or b"https://wufulin.github.io/Karto/updates/v1/stable.json" in executable):
         raise ValueError("Expected the isolated KARTO_GU3 arm64 binary")
-    subprocess.run(["lipo", "-verify_arch", "arm64", path], check=True, timeout=15)
+    # Xcode 16 treats every argument after -verify_arch as an architecture.
+    subprocess.run(["lipo", path, "-verify_arch", "arm64"], check=True, timeout=15)
 
 
 def inspect_app(app, roots, version, build, *, signed):
