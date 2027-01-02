@@ -39,5 +39,13 @@ if ((Test-Path "$second\karto-win.exe") -or [IO.File]::ReadAllText("$second\unkn
     [IO.File]::ReadAllText("$second\NOTICE") -ne 'modified') {
     throw 'Selective cleanup failed'
 }
-Run-Installer "$third\uninstall.exe"
-if ((Test-Path $registration) -or (Test-Path "$third\karto-win.exe")) { throw 'Uninstall failed' }
+# A locked old file cannot turn a committed upgrade into an installation failure.
+$lock = [IO.File]::Open("$third\NOTICE", 'Open', 'Read', 'None')
+try {
+    $fourth = Install-Default
+    if ($fourth -eq $third -or !(Get-ItemPropertyValue $registration -Name KartoRetired)) {
+        throw 'Expected new registration and pending cleanup'
+    }
+} finally { $lock.Dispose() }
+Run-Installer "$fourth\uninstall.exe"
+if ((Test-Path $registration) -or (Test-Path $third) -or (Test-Path $fourth)) { throw 'Uninstall failed' }

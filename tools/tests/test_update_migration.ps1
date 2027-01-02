@@ -104,6 +104,18 @@ try {
     Switch-Entry $root $newDir $old $hashes
     Assert-Equal $reg.values.InstallLocation $newDir
     Assert-Equal $reg.values.ContainsKey('KartoRetired') $true
+    # Only the post-commit cleanup may defer a locked file. A subsequent
+    # setup must never overwrite the pending record while the lock remains.
+    & {
+        function Remove-ListedFiles($dir, $hashes) { throw [IO.IOException]::new('file locked') }
+        Remove-RetiredInstall -AfterSwitch
+        Assert-Equal $reg.values.InstallLocation $newDir
+        Assert-Equal $reg.values.ContainsKey('KartoRetired') $true
+        $blocked = $false
+        try { Remove-RetiredInstall } catch [IO.IOException] { $blocked = $true }
+        Assert-Equal $blocked $true
+        Assert-Equal $reg.values.ContainsKey('KartoRetired') $true
+    }
     # A crash during cleanup leaves the record, not a reason to roll back to A.
     [IO.File]::Delete((Join-Path $oldDir 'NOTICE'))
     [IO.File]::WriteAllText((Join-Path $oldDir 'LICENSE'),'changed')

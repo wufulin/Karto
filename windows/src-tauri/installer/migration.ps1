@@ -100,19 +100,27 @@ function Remove-ListedFiles($dir, $hashes) {
     }
 }
 
+function Test-VersionDirectory($app) {
+    return (Split-Path $app.dir -Parent) -eq $app.root -and
+           (Split-Path $app.dir -Leaf) -match '^app-[0-9a-f]{32}$'
+}
+
+function Remove-EmptyDirectory($dir) {
+    if ([IO.Directory]::Exists($dir) -and ![IO.Directory]::GetFileSystemEntries($dir).Length) {
+        [IO.Directory]::Delete($dir)
+    }
+}
+
 function Test-Retirable($previous, $current) {
     $dir = $previous.dir
-    if ((Split-Path $dir -Parent) -ne $previous.root -or
-        (Split-Path $dir -Leaf) -notmatch '^app-[0-9a-f]{32}$' -or (Overlaps $dir $current)) {
-        return $false
-    }
+    if (!(Test-VersionDirectory $previous) -or (Overlaps $dir $current)) { return $false }
     foreach ($protected in $dataRoots) {
         if (Overlaps $dir $protected) { return $false }
     }
     return $true
 }
 
-function Remove-RetiredInstall {
+function Remove-RetiredInstall([switch]$AfterSwitch) {
     $pending = $reg.GetValue('KartoRetired')
     if (!$pending) { return }
     $previous = $pending | ConvertFrom-Json
@@ -120,9 +128,16 @@ function Remove-RetiredInstall {
     $current = Safe-Path ($reg.GetValue('InstallLocation'))
     if (!(Test-Retirable $previous $current)) { throw 'Repair the previous installation record.' }
     $dir = $previous.dir
-    Remove-ListedFiles $dir ($previous.manifest | ConvertFrom-Json)
-    if ([IO.Directory]::Exists($dir) -and ![IO.Directory]::GetFileSystemEntries($dir).Length) {
-        [IO.Directory]::Delete($dir)
+    $hashes = $previous.manifest | ConvertFrom-Json
+    try {
+        Remove-ListedFiles $dir $hashes
+        Remove-EmptyDirectory $dir
+    } catch {
+        # A committed install succeeded. Keep the record for the next setup,
+        # which must finish this cleanup before it can replace the manifest.
+        if (!$AfterSwitch) { throw }
+        [Console]::Write("Karto installed. Previous files pending cleanup on next setup: $($_.Exception.Message)")
+        return
     }
     $reg.DeleteValue('KartoRetired')
     $reg.Flush()
@@ -144,7 +159,7 @@ function Install-Entry($root, $old) {
     if (!$probe.WaitForExit(15000) -or $probe.ExitCode -ne 0) { throw 'Check WebView2 and retry setup.' }
     Switch-Entry $root $dir $old $hashes
     # The new registration is durable. Never roll back to a partially retired app.
-    if ($old) { Remove-RetiredInstall }
+    if ($old) { Remove-RetiredInstall -AfterSwitch }
 }
 
 function Switch-Entry($root, $dir, $old, $hashes) {
@@ -246,8 +261,15 @@ try {
             }
         }
         Remove-ListedFiles $target $hashes
+        $managed = Test-VersionDirectory $old
         $reg.Close()
         [Microsoft.Win32.Registry]::CurrentUser.DeleteSubKey($subkey)
+        if ($managed) {
+            try { Remove-EmptyDirectory $target }
+            catch [IO.IOException], [UnauthorizedAccessException] {
+                [Console]::Write("Karto removed. Could not remove empty version folder: $($_.Exception.Message)")
+            }
+        }
     } else {
         Install-Entry $target $old
     }
