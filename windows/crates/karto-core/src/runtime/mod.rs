@@ -319,7 +319,23 @@ impl Store {
             update::META_LIMIT,
         )?)
     }
-    // A short writer lock on the revision record only. It grants no activation rights.
+    // Serializes the revision record only. Activation still requires the host lease.
+    fn lock_revision(&self, create: bool) -> Result<fs::File> {
+        // Windows LockFileEx cannot lock an append-only handle.
+        let file = fs::File::options()
+            .write(true)
+            .create(create)
+            .truncate(false)
+            .open(self.dir.join("observed.lock"))?;
+        fs2::FileExt::try_lock_exclusive(&file).map_err(|e| {
+            if e.raw_os_error() == fs2::lock_contended_error().raw_os_error() {
+                State
+            } else {
+                Io(e)
+            }
+        })?;
+        Ok(file)
+    }
     pub fn check(&self, raw: &[u8]) -> Result<Offer> {
         let (feed, sha) = self.signed(raw)?;
         let now = Utc::now();
@@ -330,11 +346,7 @@ impl Store {
             return Err(Invalid);
         }
         fs::create_dir_all(&self.dir)?;
-        let writer = fs::File::options()
-            .create(true)
-            .append(true)
-            .open(self.dir.join("observed.lock"))?;
-        fs2::FileExt::try_lock_exclusive(&writer).map_err(|_| State)?;
+        let writer = self.lock_revision(true)?;
         if self.dir.join("observed.json").try_exists()? {
             let (prev, old_sha) = self.observed()?;
             if feed.revision < prev.revision
@@ -566,10 +578,7 @@ impl Store {
         })
     }
     pub fn commit(&self, selection: &Selection) -> Result<()> {
-        let revision = fs::File::options()
-            .append(true)
-            .open(self.dir.join("observed.lock"))?;
-        fs2::FileExt::try_lock_exclusive(&revision).map_err(|_| State)?;
+        let _revision = self.lock_revision(false)?;
         if selection.observation != self.observation()? {
             return Err(Changed);
         }
